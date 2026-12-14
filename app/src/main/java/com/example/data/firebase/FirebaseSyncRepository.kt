@@ -12,17 +12,25 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
 
 class FirebaseSyncRepository(context: Context) {
-    private val db: FirebaseFirestore = FirebaseFirestore.getInstance(
-        context.getString(R.string.firestore_database_id)
-    )
+    private val appContext = context.applicationContext
+    private val firestore: FirebaseFirestore? by lazy {
+        runCatching {
+            FirebaseFirestore.getInstance(appContext.getString(R.string.firestore_database_id))
+        }.getOrNull()
+    }
+
+    private fun requireDb(): FirebaseFirestore =
+        firestore ?: throw IllegalStateException("المزامنة السحابية غير مهيأة في هذه النسخة.")
 
     private fun requireUserId(): String =
-        Firebase.auth.currentUser?.uid ?: throw IllegalStateException("المستخدم غير مسجل الدخول")
+        runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+            ?: throw IllegalStateException("المستخدم غير مسجل الدخول")
 
     suspend fun syncUserProfileAndProgress(
         displayName: String,
@@ -36,7 +44,7 @@ class FirebaseSyncRepository(context: Context) {
         val uid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
         val path = "users/$uid"
         return try {
-            val docRef = db.collection("users").document(uid)
+            val docRef = requireDb().collection("users").document(uid)
             val existing = docRef.get().await()
             val safeName = displayName.trim().ifBlank { "لاعب شطرنج" }.take(80)
             val safeEmail = email?.trim()?.take(120)
@@ -93,7 +101,7 @@ class FirebaseSyncRepository(context: Context) {
     suspend fun fetchUserProfile(uid: String): Result<CloudUserProfile?> {
         val path = "users/$uid"
         return try {
-            val snap = db.collection("users").document(uid).get().await()
+            val snap = requireDb().collection("users").document(uid).get().await()
             Result.success(
                 if (snap.exists()) snap.toObject(CloudUserProfile::class.java) else null
             )
@@ -111,7 +119,7 @@ class FirebaseSyncRepository(context: Context) {
         val basePath = "users/$uid/repertoire"
         return try {
             var synced = 0
-            val col = db.collection("users").document(uid).collection("repertoire")
+            val col = requireDb().collection("users").document(uid).collection("repertoire")
             for (rep in repertoires) {
                 val docId = "rep_${rep.id}"
                 val docRef = col.document(docId)
@@ -173,7 +181,7 @@ class FirebaseSyncRepository(context: Context) {
         val safeId = planId.replace("/", "_").take(100).ifBlank { "weekly_plan" }
         val path = "users/$uid/study_plans/$safeId"
         return try {
-            val ref = db.collection("users").document(uid).collection("study_plans").document(safeId)
+            val ref = requireDb().collection("users").document(uid).collection("study_plans").document(safeId)
             val existing = ref.get().await()
             val safeSummary = summaryArabic.trim().ifBlank { "خطة دراسية مخصصة" }.take(1900)
             val safeFocus = focusAreaArabic.trim().ifBlank { "توازن المراحل" }.take(190)
@@ -214,7 +222,7 @@ class FirebaseSyncRepository(context: Context) {
         val uid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
         val path = "rush_scores/$uid"
         return try {
-            val ref = db.collection("rush_scores").document(uid)
+            val ref = requireDb().collection("rush_scores").document(uid)
             val existing = ref.get().await()
             val safeName = displayName.trim().ifBlank { "متسابق الشطرنج" }.take(80)
             val boundedScore = score.coerceIn(0, 500)
@@ -249,8 +257,9 @@ class FirebaseSyncRepository(context: Context) {
         }
     }
 
-    fun observeRushLeaderboard(): Flow<UiState<List<CloudRushScore>>> =
-        db.collection("rush_scores")
+    fun observeRushLeaderboard(): Flow<UiState<List<CloudRushScore>>> {
+        val db = firestore ?: return flowOf(UiState.Success(emptyList()))
+        return db.collection("rush_scores")
             .orderBy("bestScore", Query.Direction.DESCENDING)
             .limit(20)
             .snapshots()
@@ -261,9 +270,11 @@ class FirebaseSyncRepository(context: Context) {
                 UiState.Success(list)
             }
             .catch { emit(UiState.Error(it.toFirestoreArabicMessageOrRethrow())) }
+    }
 
-    fun observeStudyPlans(uid: String): Flow<UiState<List<CloudStudyPlan>>> =
-        db.collection("users").document(uid).collection("study_plans")
+    fun observeStudyPlans(uid: String): Flow<UiState<List<CloudStudyPlan>>> {
+        val db = firestore ?: return flowOf(UiState.Success(emptyList()))
+        return db.collection("users").document(uid).collection("study_plans")
             .orderBy("updatedAt", Query.Direction.DESCENDING)
             .limit(5)
             .snapshots()
@@ -277,6 +288,7 @@ class FirebaseSyncRepository(context: Context) {
                 )
             }
             .catch { emit(UiState.Error(it.toFirestoreArabicMessageOrRethrow())) }
+    }
 
     companion object {
         fun buildSyncSummaryJson(

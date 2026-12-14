@@ -12,17 +12,25 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import java.util.UUID
 
 class MultiplayerRoomsRepository(context: Context) {
-    private val db: FirebaseFirestore = FirebaseFirestore.getInstance(
-        context.getString(R.string.firestore_database_id)
-    )
+    private val appContext = context.applicationContext
+    private val firestore: FirebaseFirestore? by lazy {
+        runCatching {
+            FirebaseFirestore.getInstance(appContext.getString(R.string.firestore_database_id))
+        }.getOrNull()
+    }
+
+    private fun requireDb(): FirebaseFirestore =
+        firestore ?: throw IllegalStateException("خدمة الغرف السحابية غير مهيأة في هذه النسخة.")
 
     private fun requireUserId(): String =
-        Firebase.auth.currentUser?.uid ?: throw IllegalStateException("المستخدم غير مسجل الدخول")
+        runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+            ?: throw IllegalStateException("المستخدم غير مسجل الدخول")
 
     suspend fun createRoom(
         titleArabic: String,
@@ -65,7 +73,7 @@ class MultiplayerRoomsRepository(context: Context) {
                 "updatedAt" to FieldValue.serverTimestamp(),
                 "lastMoveAt" to FieldValue.serverTimestamp()
             )
-            db.collection("rooms").document(roomId).set(payload).await()
+            requireDb().collection("rooms").document(roomId).set(payload).await()
             Result.success(
                 ChessRoomModel(
                     id = roomId,
@@ -99,6 +107,7 @@ class MultiplayerRoomsRepository(context: Context) {
             return Result.failure(IllegalArgumentException("أدخل رمز الغرفة أو رابط الدعوة."))
         }
         return try {
+            val db = requireDb()
             val directRef = db.collection("rooms").document(cleanInput)
             val directSnap = directRef.get().await()
             val targetSnap = if (directSnap.exists()) {
@@ -164,7 +173,7 @@ class MultiplayerRoomsRepository(context: Context) {
         return try {
             val status = finishedStatus ?: "ACTIVE"
             val updatedMoves = (room.movesUci + newMoveUci).takeLast(400)
-            db.collection("rooms").document(room.id).update(
+            requireDb().collection("rooms").document(room.id).update(
                 mapOf(
                     "fen" to newFen,
                     "movesUci" to updatedMoves,
@@ -198,8 +207,9 @@ class MultiplayerRoomsRepository(context: Context) {
         )
     }
 
-    fun observeMyRooms(uid: String): Flow<UiState<List<ChessRoomModel>>> =
-        db.collection("rooms")
+    fun observeMyRooms(uid: String): Flow<UiState<List<ChessRoomModel>>> {
+        val db = firestore ?: return flowOf(UiState.Success(emptyList()))
+        return db.collection("rooms")
             .whereArrayContains("memberUids", uid)
             .orderBy("updatedAt", Query.Direction.DESCENDING)
             .limit(25)
@@ -218,9 +228,11 @@ class MultiplayerRoomsRepository(context: Context) {
                 UiState.Success(list)
             }
             .catch { emit(UiState.Error(it.toFirestoreArabicMessageOrRethrow())) }
+    }
 
-    fun observeOpenWaitingRooms(): Flow<UiState<List<ChessRoomModel>>> =
-        db.collection("rooms")
+    fun observeOpenWaitingRooms(): Flow<UiState<List<ChessRoomModel>>> {
+        val db = firestore ?: return flowOf(UiState.Success(emptyList()))
+        return db.collection("rooms")
             .whereEqualTo("status", "WAITING")
             .limit(15)
             .snapshots()
@@ -231,9 +243,11 @@ class MultiplayerRoomsRepository(context: Context) {
                 UiState.Success(list)
             }
             .catch { emit(UiState.Error(it.toFirestoreArabicMessageOrRethrow())) }
+    }
 
-    fun observeRoom(roomId: String): Flow<UiState<ChessRoomModel?>> =
-        db.collection("rooms").document(roomId)
+    fun observeRoom(roomId: String): Flow<UiState<ChessRoomModel?>> {
+        val db = firestore ?: return flowOf(UiState.Success(null))
+        return db.collection("rooms").document(roomId)
             .snapshots()
             .map<_, UiState<ChessRoomModel?>> { doc ->
                 if (!doc.exists()) {
@@ -252,6 +266,7 @@ class MultiplayerRoomsRepository(context: Context) {
                 }
             }
             .catch { emit(UiState.Error(it.toFirestoreArabicMessageOrRethrow())) }
+    }
 
     companion object {
         fun buildRoomShareUrl(roomId: String): String = "https://chess-school.app/room/$roomId"

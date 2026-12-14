@@ -360,14 +360,19 @@ fun ChessSchoolApp(
     val geminiCoachService = remember { GeminiCoachService() }
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
-    DisposableEffect(Unit) {
-        val auth = Firebase.auth
-        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-            currentUser = firebaseAuth.currentUser
+    val firebaseAuthOrNull = remember { runCatching { Firebase.auth }.getOrNull() }
+    var currentUser by remember { mutableStateOf(firebaseAuthOrNull?.currentUser) }
+    DisposableEffect(firebaseAuthOrNull) {
+        val auth = firebaseAuthOrNull
+        if (auth == null) {
+            onDispose { }
+        } else {
+            val listener = FirebaseAuth.AuthStateListener { fa ->
+                currentUser = fa.currentUser
+            }
+            auth.addAuthStateListener(listener)
+            onDispose { auth.removeAuthStateListener(listener) }
         }
-        auth.addAuthStateListener(listener)
-        onDispose { auth.removeAuthStateListener(listener) }
     }
 
     DisposableEffect(connectivityObserver, ttsManager) {
@@ -479,12 +484,13 @@ fun ChessSchoolApp(
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(Unit) {
-        if (Firebase.auth.currentUser == null) {
+    LaunchedEffect(firebaseAuthOrNull) {
+        val auth = firebaseAuthOrNull ?: return@LaunchedEffect
+        if (auth.currentUser == null) {
             attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
-                onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+                onAuthSuccess = { currentUser = auth.currentUser },
                 onUnauthenticated = {},
                 scope = scope
             )
