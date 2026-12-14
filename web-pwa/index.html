@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#2d6a4f" />
+  <title>مدرسة الشطرنج — PWA</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <style>
+    :root { --bg:#f6f4ee; --card:#ffffff; --primary:#2d6a4f; --text:#1d2420; --muted:#5c6b63; }
+    body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--text); min-height:100vh; display:flex; flex-direction:column; }
+    header { background:var(--primary); color:#fff; padding:16px 20px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; }
+    main { max-width:860px; width:100%; margin:20px auto; padding:0 16px; display:grid; gap:16px; flex:1; box-sizing:border-box; }
+    .card { background:var(--card); border-radius:14px; padding:16px; box-shadow:0 2px 10px rgba(0,0,0,.06); }
+    .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+    button, select, a.btn { padding:10px 14px; border-radius:10px; border:1px solid #cfd8d3; background:#fff; cursor:pointer; font-size:14px; text-decoration:none; color:var(--text); display:inline-block; }
+    button.primary, a.btn.primary { background:var(--primary); color:#fff; border:none; }
+    .badge { display:inline-block; padding:4px 10px; border-radius:999px; background:#e7f3ec; color:var(--primary); font-size:12px; font-weight:700; }
+    code { background:#eef2ef; padding:3px 6px; border-radius:6px; font-size:12px; word-break:break-all; }
+    footer { text-align:center; padding:16px; color:var(--muted); font-size:14px; border-top:1px solid #e1e6e2; background:#fff; }
+    footer a { color:var(--primary); text-decoration:none; font-weight:600; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <strong id="app-title">مدرسة الشطرنج (PWA)</strong>
+      <div id="net-status" style="font-size:12px;opacity:.9">متصل — مجاني بالكامل 100%</div>
+    </div>
+    <div class="row">
+      <select id="lang-select" aria-label="Language">
+        <option value="auto">Auto</option>
+        <option value="ar">العربية (RTL)</option>
+        <option value="en">English (LTR)</option>
+        <option value="fr">Français (LTR)</option>
+      </select>
+      <button id="install-btn" class="primary" style="display:none">تثبيت التطبيق (Install PWA)</button>
+    </div>
+  </header>
+
+  <main id="main-view">
+    <section class="card">
+      <div class="row" style="justify-content:space-between">
+        <h3 id="sec-variants" style="margin:0">مولّد Chess960 والتنويعات</h3>
+        <span class="badge" id="variant-badge">960 / KotH / 3-Check / Antichess</span>
+      </div>
+      <p id="variant-desc" style="color:var(--muted)">أنشئ وضعية Chess960 عشوائية (0–959) وتحقق منها حتى دون اتصال.</p>
+      <div class="row">
+        <button class="primary" onclick="generate960()">توليد وضعية Chess960 عشوائية</button>
+        <span id="chess960-id" class="badge">#518</span>
+      </div>
+      <p><code id="chess960-fen">rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1</code></p>
+    </section>
+
+    <section class="card">
+      <h3 id="sec-offline" style="margin-top:0">التحليلات المحفوظة للعمل دون اتصال (Offline Cache)</h3>
+      <div class="row">
+        <input id="analysis-title" placeholder="عنوان المباراة (مثال: الدفاع الصقلي)" style="flex:1;min-width:180px;padding:10px;border-radius:10px;border:1px solid #cfd8d3" />
+        <input id="analysis-fen" placeholder="FEN" style="flex:1;min-width:180px;padding:10px;border-radius:10px;border:1px solid #cfd8d3" />
+        <button class="primary" onclick="saveOfflineAnalysis()">حفظ أوفلاين</button>
+      </div>
+      <ul id="saved-list" style="padding-inline-start:20px"></ul>
+    </section>
+  </main>
+
+  <main id="support-view" style="display:none" dir="rtl">
+    <section class="card">
+      <h2 style="margin-top:0">☕ ادعم "مدرسة الشطرنج"</h2>
+      <p>"مدرسة الشطرنج" مجانية بالكامل، لكل من يريد أن يتعلم.<br>لا اشتراكات، لا حدود، لا إعلانات.</p>
+      <p>كل ميزات الموقع متاحة للجميع مجاناً، والدعم اختياري تماماً.</p>
+      <p><strong>إذا أعجبك الموقع وأردت دعمه:</strong></p>
+      <div class="row" style="margin:12px 0">
+        <a class="btn primary" href="https://www.buymeacoffee.com/chessschool" target="_blank" rel="noopener noreferrer">☕ Buy Me a Coffee</a>
+        <a class="btn" href="https://www.paypal.com/paypalme/chessschool" target="_blank" rel="noopener noreferrer">💙 PayPal</a>
+        <a class="btn" href="https://github.com/sponsors" target="_blank" rel="noopener noreferrer">🐙 GitHub Sponsors</a>
+        <button onclick="document.getElementById('shamcash-note').style.display='block'">💳 شام كاش</button>
+      </div>
+      <p id="shamcash-note" style="display:none;background:#eef2ef;padding:10px;border-radius:10px">
+        الدعم الاختياري عبر شام كاش (Sham Cash) متاح للمساهمة الطوعية في إبقاء المنصة مجانية.
+      </p>
+      <p style="margin-bottom:4px"><strong>كل مساهمة تساعد في:</strong></p>
+      <ul style="margin-top:4px">
+        <li>تطوير ميزات جديدة</li>
+        <li>إبقاء الموقع مجانياً للجميع</li>
+      </ul>
+      <button onclick="navigateHome()">← العودة إلى المنصة</button>
+    </section>
+  </main>
+
+  <footer>
+    <a href="#/support" onclick="navigateSupport(event)">☕ ادعم الموقع</a>
+  </footer>
+
+  <script>
+    const DICT = {
+      ar: { dir:'rtl', title:'مدرسة الشطرنج (PWA)', variants:'مولّد Chess960 والتنويعات', offline:'التحليلات المحفوظة دون اتصال', install:'تثبيت التطبيق', online:'متصل — مجاني بالكامل', off:'وضع عدم الاتصال — التحليلات المحفوظة متاحة' },
+      en: { dir:'ltr', title:'Chess School (PWA)', variants:'Chess960 & Variants Generator', offline:'Offline Saved Analyses', install:'Install App', online:'Online — 100% Free', off:'Offline Mode — Saved Analyses Ready' },
+      fr: { dir:'ltr', title:'École d\'Échecs (PWA)', variants:'Générateur Chess960 & Variantes', offline:'Analyses Hors Ligne', install:'Installer l\'application', online:'En ligne — 100% Gratuit', off:'Hors ligne — Analyses disponibles' }
+    };
+
+    function syncRoute() {
+      const isSupport = location.hash === '#/support' || location.pathname.endsWith('/support');
+      document.getElementById('main-view').style.display = isSupport ? 'none' : 'grid';
+      document.getElementById('support-view').style.display = isSupport ? 'grid' : 'none';
+    }
+    function navigateSupport(e) {
+      if (e) e.preventDefault();
+      location.hash = '#/support';
+      syncRoute();
+    }
+    function navigateHome() {
+      location.hash = '';
+      syncRoute();
+    }
+
+    function resolveLang(pref) {
+      if (pref && pref !== 'auto') return pref;
+      const nav = (navigator.language || 'ar').toLowerCase();
+      if (nav.startsWith('en')) return 'en';
+      if (nav.startsWith('fr')) return 'fr';
+      return 'ar';
+    }
+
+    function applyLang(pref) {
+      localStorage.setItem('chess_school_lang', pref);
+      const lang = resolveLang(pref);
+      const d = DICT[lang] || DICT.ar;
+      document.documentElement.lang = lang;
+      document.documentElement.dir = d.dir;
+      document.getElementById('app-title').textContent = d.title;
+      document.getElementById('sec-variants').textContent = d.variants;
+      document.getElementById('sec-offline').textContent = d.offline;
+      document.getElementById('install-btn').textContent = d.install;
+      updateNetStatus();
+    }
+
+    function updateNetStatus() {
+      const lang = resolveLang(localStorage.getItem('chess_school_lang') || 'auto');
+      const d = DICT[lang] || DICT.ar;
+      document.getElementById('net-status').textContent = navigator.onLine ? d.online : d.off;
+    }
+
+    // خوارزمية Scharnagl الرسمية لـ Chess960
+    function scharnaglRank(n) {
+      const b = Array(8).fill('');
+      const light = [1, 3, 5, 7], dark = [0, 2, 4, 6];
+      b[light[n % 4]] = 'b'; n = Math.floor(n / 4);
+      b[dark[n % 4]] = 'b'; n = Math.floor(n / 4);
+      const empty = () => b.map((v, i) => (v ? -1 : i)).filter((i) => i >= 0);
+      b[empty()[n % 6]] = 'q'; n = Math.floor(n / 6);
+      const knTable = [[0,1],[0,2],[0,3],[0,4],[1,2],[1,3],[1,4],[2,3],[2,4],[3,4]];
+      const [k1, k2] = knTable[n % 10];
+      const e2 = empty();
+      b[e2[k1]] = 'n'; b[e2[k2]] = 'n';
+      const e3 = empty();
+      b[e3[0]] = 'r'; b[e3[1]] = 'k'; b[e3[2]] = 'r';
+      return b.join('');
+    }
+
+    function generate960() {
+      const id = Math.floor(Math.random() * 960);
+      const black = scharnaglRank(id);
+      const white = black.toUpperCase();
+      document.getElementById('chess960-id').textContent = '#' + id;
+      document.getElementById('chess960-fen').textContent = `${black}/pppppppp/8/8/8/8/PPPPPPPP/${white} w KQkq - 0 1`;
+    }
+
+    function readSavedItems() {
+      try {
+        const parsed = JSON.parse(localStorage.getItem('chess_school_saved_analyses') || '[]');
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function deleteOfflineAnalysis(index) {
+      const items = readSavedItems();
+      items.splice(index, 1);
+      localStorage.setItem('chess_school_saved_analyses', JSON.stringify(items));
+      loadSaved();
+    }
+
+    function loadSaved() {
+      const items = readSavedItems();
+      const ul = document.getElementById('saved-list');
+      ul.replaceChildren();
+      if (items.length === 0) {
+        const emptyLi = document.createElement('li');
+        emptyLi.textContent = 'لا توجد تحليلات محفوظة بعد.';
+        ul.appendChild(emptyLi);
+      } else {
+        items.forEach((x, idx) => {
+          const li = document.createElement('li');
+          li.style.marginBottom = '6px';
+          const strong = document.createElement('strong');
+          strong.textContent = String(x.title || '');
+          const code = document.createElement('code');
+          code.textContent = String(x.fen || '');
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.textContent = 'حذف';
+          delBtn.style.marginInlineStart = '8px';
+          delBtn.style.padding = '3px 8px';
+          delBtn.style.fontSize = '12px';
+          delBtn.addEventListener('click', () => deleteOfflineAnalysis(idx));
+          li.append(strong, document.createTextNode(' — '), code, delBtn);
+          ul.appendChild(li);
+        });
+      }
+      if (navigator.serviceWorker?.controller) {
+        navigator.serviceWorker.controller.postMessage({ type: 'CACHE_SAVED_ANALYSES', analyses: items });
+      }
+    }
+
+    function saveOfflineAnalysis() {
+      const titleInput = document.getElementById('analysis-title');
+      const fenInput = document.getElementById('analysis-fen');
+      const title = titleInput.value.trim() || 'تحليل محفوظ';
+      const fen = fenInput.value.trim() || document.getElementById('chess960-fen').textContent;
+      const parts = fen.split(/\s+/);
+      if (parts.length < 4 || parts[0].split('/').length !== 8) {
+        alert('صيغة FEN غير صالحة. تأكد من إدخال 8 صفوف صحيحة.');
+        return;
+      }
+      const items = readSavedItems();
+      items.unshift({ title, fen, savedAt: new Date().toISOString() });
+      localStorage.setItem('chess_school_saved_analyses', JSON.stringify(items.slice(0, 50)));
+      titleInput.value = '';
+      fenInput.value = '';
+      loadSaved();
+    }
+
+    let deferredPrompt = null;
+    const installBtn = document.getElementById('install-btn');
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      installBtn.style.display = 'inline-block';
+    });
+    installBtn.addEventListener('click', async () => {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice;
+      deferredPrompt = null;
+      installBtn.style.display = 'none';
+    });
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').then(() => loadSaved());
+    } else {
+      loadSaved();
+    }
+
+    const langSelect = document.getElementById('lang-select');
+    langSelect.value = localStorage.getItem('chess_school_lang') || 'auto';
+    langSelect.addEventListener('change', (e) => applyLang(e.target.value));
+    window.addEventListener('online', updateNetStatus);
+    window.addEventListener('offline', updateNetStatus);
+    window.addEventListener('hashchange', syncRoute);
+    applyLang(langSelect.value);
+    syncRoute();
+  </script>
+</body>
+</html>

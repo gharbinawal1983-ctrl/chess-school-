@@ -1,0 +1,29 @@
+<resources>
+    <string name="app_name">مدرسة الشطرنج</string>
+    <string name="lang_display_name">العربية</string>
+    <string name="tab_home">الرئيسية</string>
+    <string name="tab_analysis">التحليل</string>
+    <string name="tab_openings">الافتتاحيات</string>
+    <string name="tab_training">التدريب</string>
+    <string name="tab_puzzles">الألغاز</string>
+    <string name="drawer_stats">الإحصاءات</string>
+    <string name="drawer_settings">الإعدادات</string>
+    <string name="drawer_about">حول التطبيق</string>
+    <string name="open_menu">فتح القائمة</string>
+    <string name="close_menu">إغلاق</string>
+    <string name="import_games_title">استورد مبارياتك</string>
+    <string name="import_games_subtitle">حلّل مبارياتك من Chess.com و Lichess بالمحرك المحلي</string>
+    <string name="weekly_progress">التقدم الأسبوعي</string>
+    <string name="puzzle_of_day">لغز اليوم</string>
+    <string name="last_analyzed_game">آخر مباراة محللة</string>
+    <string name="quick_training">التدريب السريع</string>
+    <string name="flip_board">قلب الرقعة</string>
+    <string name="hint">تلميح</string>
+    <string name="takeback">تراجع</string>
+    <string name="new_game">مباراة جديدة</string>
+    <string name="save_game">حفظ</string>
+    <string name="analyze_game">تحليل كامل</string>
+    <string name="coach_report">تقرير المدرب</string>
+    <string name="ai_explain">تفسير ذكي للنقلة</string>
+    <string name="promote_title">اختر قطعة الترقية</string>
+</resources>

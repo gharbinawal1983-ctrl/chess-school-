@@ -1,0 +1,212 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && !id.matches('.*(/|\\.\\.).*');
+    }
+
+    function isValidUserProfile(d, userId) {
+      return d.keys().hasAll([
+          'uid', 'displayName', 'puzzleRushBest', 'dailyStreak',
+          'syncedGamesCount', 'avgAccuracy', 'syncedSummaryJson', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'uid', 'displayName', 'email', 'puzzleRushBest', 'dailyStreak',
+          'syncedGamesCount', 'avgAccuracy', 'syncedSummaryJson', 'createdAt', 'updatedAt'
+        ])
+        && d.uid == userId
+        && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 80
+        && (!('email' in d) || (d.email is string && d.email.size() <= 120))
+        && d.puzzleRushBest is int && d.puzzleRushBest >= 0 && d.puzzleRushBest <= 500
+        && d.dailyStreak is int && d.dailyStreak >= 0 && d.dailyStreak <= 36500
+        && d.syncedGamesCount is int && d.syncedGamesCount >= 0 && d.syncedGamesCount <= 10000
+        && d.avgAccuracy is int && d.avgAccuracy >= 0 && d.avgAccuracy <= 100
+        && d.syncedSummaryJson is string && d.syncedSummaryJson.size() <= 50000
+        && d.createdAt is timestamp && d.createdAt <= request.time
+        && d.updatedAt is timestamp && d.updatedAt <= request.time;
+    }
+
+    function isValidRepertoireCard(d, userId) {
+      return d.keys().hasOnly([
+          'userId', 'nameArabic', 'sideColor', 'linesJson', 'version',
+          'repetitions', 'intervalDays', 'easeFactor', 'nextReviewEpochMs', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasAll([
+          'userId', 'nameArabic', 'sideColor', 'linesJson', 'version',
+          'repetitions', 'intervalDays', 'easeFactor', 'nextReviewEpochMs', 'createdAt', 'updatedAt'
+        ])
+        && d.userId == userId
+        && d.nameArabic is string && d.nameArabic.size() >= 1 && d.nameArabic.size() <= 120
+        && d.sideColor in ['WHITE', 'BLACK']
+        && d.linesJson is string && d.linesJson.size() <= 30000
+        && d.version is int && d.version >= 1
+        && d.repetitions is int && d.repetitions >= 0
+        && d.intervalDays is int && d.intervalDays >= 1
+        && d.easeFactor is number && d.easeFactor >= 1.2 && d.easeFactor <= 5.0
+        && d.nextReviewEpochMs is int && d.nextReviewEpochMs >= 0
+        && d.createdAt is timestamp && d.createdAt <= request.time
+        && d.updatedAt is timestamp && d.updatedAt <= request.time;
+    }
+
+    function isValidStudyPlan(d, userId) {
+      return d.keys().hasOnly([
+          'userId', 'summaryArabic', 'focusAreaArabic', 'planJson', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasAll([
+          'userId', 'summaryArabic', 'focusAreaArabic', 'planJson', 'createdAt', 'updatedAt'
+        ])
+        && d.userId == userId
+        && d.summaryArabic is string && d.summaryArabic.size() >= 1 && d.summaryArabic.size() <= 2000
+        && d.focusAreaArabic is string && d.focusAreaArabic.size() >= 1 && d.focusAreaArabic.size() <= 200
+        && d.planJson is string && d.planJson.size() <= 30000
+        && d.createdAt is timestamp && d.createdAt <= request.time
+        && d.updatedAt is timestamp && d.updatedAt <= request.time;
+    }
+
+    function isValidRushScore(d, scoreId) {
+      return d.keys().hasOnly([
+          'userId', 'displayName', 'bestScore', 'bestStreak', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasAll([
+          'userId', 'displayName', 'bestScore', 'bestStreak', 'createdAt', 'updatedAt'
+        ])
+        && d.userId == scoreId
+        && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 80
+        && d.bestScore is int && d.bestScore >= 0 && d.bestScore <= 500
+        && d.bestStreak is int && d.bestStreak >= 0 && d.bestStreak <= 500
+        && d.createdAt is timestamp && d.createdAt <= request.time
+        && d.updatedAt is timestamp && d.updatedAt <= request.time;
+    }
+
+    function isValidRoom(d) {
+      return d.keys().hasOnly([
+          'roomCode', 'titleArabic', 'roomType', 'timeControlHours',
+          'hostUid', 'hostName', 'guestUid', 'guestName', 'hostColor',
+          'memberUids', 'fen', 'movesUci', 'turnColor', 'status',
+          'winnerUid', 'resultReasonArabic', 'lastMoveByUid',
+          'createdAt', 'updatedAt', 'lastMoveAt'
+        ])
+        && d.keys().hasAll([
+          'roomCode', 'titleArabic', 'roomType', 'timeControlHours',
+          'hostUid', 'hostName', 'guestUid', 'guestName', 'hostColor',
+          'memberUids', 'fen', 'movesUci', 'turnColor', 'status',
+          'winnerUid', 'resultReasonArabic', 'lastMoveByUid',
+          'createdAt', 'updatedAt', 'lastMoveAt'
+        ])
+        && d.roomCode is string && d.roomCode.size() >= 3 && d.roomCode.size() <= 40
+        && d.titleArabic is string && d.titleArabic.size() >= 1 && d.titleArabic.size() <= 100
+        && d.roomType in ['REALTIME', 'CORRESPONDENCE']
+        && d.timeControlHours is int && d.timeControlHours >= 0 && d.timeControlHours <= 168
+        && d.hostUid is string && d.hostUid.size() >= 1 && d.hostUid.size() <= 128
+        && d.hostName is string && d.hostName.size() >= 1 && d.hostName.size() <= 80
+        && d.guestUid is string && d.guestUid.size() <= 128
+        && d.guestName is string && d.guestName.size() <= 80
+        && d.hostColor in ['WHITE', 'BLACK']
+        && d.memberUids is list && d.memberUids.size() >= 1 && d.memberUids.size() <= 2
+        && d.fen is string && d.fen.size() >= 10 && d.fen.size() <= 120
+        && d.movesUci is list && d.movesUci.size() <= 400
+        && d.turnColor in ['WHITE', 'BLACK']
+        && d.status in ['WAITING', 'ACTIVE', 'FINISHED']
+        && d.winnerUid is string && d.winnerUid.size() <= 128
+        && d.resultReasonArabic is string && d.resultReasonArabic.size() <= 120
+        && d.lastMoveByUid is string && d.lastMoveByUid.size() <= 128
+        && d.createdAt is timestamp && d.createdAt <= request.time
+        && d.updatedAt is timestamp && d.updatedAt <= request.time
+        && d.lastMoveAt is timestamp && d.lastMoveAt <= request.time;
+    }
+
+    function isRoomJoinTransition(oldData, newData) {
+      return oldData.status == 'WAITING'
+        && oldData.guestUid == ''
+        && request.auth.uid != oldData.hostUid
+        && newData.guestUid == request.auth.uid
+        && newData.status == 'ACTIVE'
+        && newData.memberUids.size() == 2
+        && newData.memberUids.hasAll([oldData.hostUid, request.auth.uid])
+        && newData.diff(oldData).affectedKeys().hasOnly([
+          'guestUid', 'guestName', 'memberUids', 'status', 'updatedAt'
+        ]);
+    }
+
+    function isRoomMoveTransition(oldData, newData) {
+      return request.auth.uid in oldData.memberUids
+        && newData.memberUids == oldData.memberUids
+        && newData.guestUid == oldData.guestUid
+        && newData.lastMoveByUid == request.auth.uid
+        && newData.diff(oldData).affectedKeys().hasOnly([
+          'fen', 'movesUci', 'turnColor', 'status', 'winnerUid',
+          'resultReasonArabic', 'lastMoveByUid', 'updatedAt', 'lastMoveAt'
+        ]);
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) && isValidId(userId) && isValidUserProfile(request.resource.data, userId);
+      allow update: if isOwner(userId)
+        && isValidUserProfile(request.resource.data, userId)
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isOwner(userId);
+
+      match /repertoire/{cardId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(cardId) && isValidRepertoireCard(request.resource.data, userId);
+        allow update: if isOwner(userId)
+          && isValidRepertoireCard(request.resource.data, userId)
+          && request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if isOwner(userId);
+      }
+
+      match /study_plans/{planId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(planId) && isValidStudyPlan(request.resource.data, userId);
+        allow update: if isOwner(userId)
+          && isValidStudyPlan(request.resource.data, userId)
+          && request.resource.data.createdAt == resource.data.createdAt;
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    match /rush_scores/{scoreId} {
+      allow get, list: if isSignedIn();
+      allow create: if isOwner(scoreId) && isValidId(scoreId) && isValidRushScore(request.resource.data, scoreId);
+      allow update: if isOwner(scoreId)
+        && isValidRushScore(request.resource.data, scoreId)
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isOwner(scoreId);
+    }
+
+    match /rooms/{roomId} {
+      allow get, list: if isSignedIn() && (request.auth.uid in resource.data.memberUids || resource.data.status == 'WAITING');
+      allow create: if isSignedIn()
+        && isValidId(roomId)
+        && isValidRoom(request.resource.data)
+        && request.resource.data.hostUid == request.auth.uid
+        && request.resource.data.guestUid == ''
+        && request.resource.data.status == 'WAITING'
+        && request.resource.data.memberUids.size() == 1
+        && request.resource.data.memberUids[0] == request.auth.uid;
+      allow update: if isSignedIn()
+        && isValidRoom(request.resource.data)
+        && resource.data.status != 'FINISHED'
+        && request.resource.data.hostUid == resource.data.hostUid
+        && request.resource.data.roomType == resource.data.roomType
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (isRoomJoinTransition(resource.data, request.resource.data) || isRoomMoveTransition(resource.data, request.resource.data));
+      allow delete: if isSignedIn() && resource.data.hostUid == request.auth.uid && resource.data.status == 'WAITING';
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

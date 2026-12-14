@@ -1,0 +1,119 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Synced chess school profile and training progress for an authenticated user",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "puzzleRushBest": { "type": "integer" },
+        "dailyStreak": { "type": "integer" },
+        "syncedGamesCount": { "type": "integer" },
+        "avgAccuracy": { "type": "integer" },
+        "syncedSummaryJson": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "puzzleRushBest", "dailyStreak", "syncedGamesCount", "avgAccuracy", "syncedSummaryJson", "createdAt", "updatedAt"]
+    },
+    "RepertoireCard": {
+      "title": "RepertoireCard",
+      "description": "Personal White/Black repertoire line synced with SM-2 spaced repetition state",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "nameArabic": { "type": "string" },
+        "sideColor": { "type": "string", "enum": ["WHITE", "BLACK"] },
+        "linesJson": { "type": "string" },
+        "version": { "type": "integer" },
+        "repetitions": { "type": "integer" },
+        "intervalDays": { "type": "integer" },
+        "easeFactor": { "type": "number" },
+        "nextReviewEpochMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "nameArabic", "sideColor", "linesJson", "version", "repetitions", "intervalDays", "easeFactor", "nextReviewEpochMs", "createdAt", "updatedAt"]
+    },
+    "StudyPlanDoc": {
+      "title": "StudyPlanDoc",
+      "description": "Gemini-generated personalized weekly study plan",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "summaryArabic": { "type": "string" },
+        "focusAreaArabic": { "type": "string" },
+        "planJson": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "summaryArabic", "focusAreaArabic", "planJson", "createdAt", "updatedAt"]
+    },
+    "RushScore": {
+      "title": "RushScore",
+      "description": "3-minute Puzzle Rush personal high score for leaderboard",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "bestScore": { "type": "integer" },
+        "bestStreak": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "bestScore", "bestStreak", "createdAt", "updatedAt"]
+    },
+    "ChessRoom": {
+      "title": "ChessRoom",
+      "description": "Real-time or Correspondence multiplayer chess room shared via invite link",
+      "type": "object",
+      "properties": {
+        "roomCode": { "type": "string" },
+        "titleArabic": { "type": "string" },
+        "roomType": { "type": "string", "enum": ["REALTIME", "CORRESPONDENCE"] },
+        "timeControlHours": { "type": "integer" },
+        "hostUid": { "type": "string" },
+        "hostName": { "type": "string" },
+        "guestUid": { "type": "string" },
+        "guestName": { "type": "string" },
+        "hostColor": { "type": "string", "enum": ["WHITE", "BLACK"] },
+        "memberUids": { "type": "array", "items": { "type": "string" } },
+        "fen": { "type": "string" },
+        "movesUci": { "type": "array", "items": { "type": "string" } },
+        "turnColor": { "type": "string", "enum": ["WHITE", "BLACK"] },
+        "status": { "type": "string", "enum": ["WAITING", "ACTIVE", "FINISHED"] },
+        "winnerUid": { "type": "string" },
+        "resultReasonArabic": { "type": "string" },
+        "lastMoveByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "lastMoveAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomCode", "titleArabic", "roomType", "timeControlHours", "hostUid", "hostName", "guestUid", "guestName", "hostColor", "memberUids", "fen", "movesUci", "turnColor", "status", "winnerUid", "resultReasonArabic", "lastMoveByUid", "createdAt", "updatedAt", "lastMoveAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user's profile and cloud sync summary"
+    },
+    "/users/{userId}/repertoire/{cardId}": {
+      "schema": { "$ref": "#/entities/RepertoireCard" },
+      "description": "User's personal chess repertoire lines with SM-2 SRS fields"
+    },
+    "/users/{userId}/study_plans/{planId}": {
+      "schema": { "$ref": "#/entities/StudyPlanDoc" },
+      "description": "User's personalized weekly study plans generated by Gemini"
+    },
+    "/rush_scores/{scoreId}": {
+      "schema": { "$ref": "#/entities/RushScore" },
+      "description": "Puzzle Rush leaderboard entries keyed by userId"
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/ChessRoom" },
+      "description": "Multiplayer real-time and correspondence chess rooms"
+    }
+  }
+}

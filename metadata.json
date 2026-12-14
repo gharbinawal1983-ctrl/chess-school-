@@ -1,0 +1,6 @@
+{
+  "name": "مدرسة الشطرنج",
+  "description": "تطبيق عربي متكامل لتعلّم وتحليل الشطرنج: تحليل المباريات بالمحرك المحلي، استكشاف وحفظ الافتتاحيات، اللعب ضد المحرك، والألغاز التكتيكية.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

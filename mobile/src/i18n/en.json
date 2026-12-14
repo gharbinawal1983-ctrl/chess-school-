@@ -1,0 +1,12 @@
+{
+  "title": "Chess School",
+  "subtitle": "Mobile Companion App (Expo)",
+  "tabWeb": "Platform & Board",
+  "tabOffline": "Offline Analyses",
+  "tabVariants": "Chess960 & Variants",
+  "notifyBtn": "Schedule Study Reminder",
+  "shareBtn": "Share Current Analysis",
+  "saveOfflineBtn": "Save for Offline",
+  "generate960": "Generate Random Chess960",
+  "langLabel": "Language:"
+}

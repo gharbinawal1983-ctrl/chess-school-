@@ -1,0 +1,12 @@
+{
+  "title": "École d'Échecs",
+  "subtitle": "Application Mobile (Expo)",
+  "tabWeb": "Plateforme & Échiquier",
+  "tabOffline": "Analyses Hors Ligne",
+  "tabVariants": "Chess960 & Variantes",
+  "notifyBtn": "Planifier un rappel",
+  "shareBtn": "Partager l'analyse",
+  "saveOfflineBtn": "Sauvegarder hors ligne",
+  "generate960": "Générer Chess960",
+  "langLabel": "Langue :"
+}
