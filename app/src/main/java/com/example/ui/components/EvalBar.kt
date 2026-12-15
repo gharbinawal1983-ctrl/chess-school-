@@ -37,10 +37,13 @@ import com.example.chess.EngineEvaluation
 import com.example.chess.MoveClassification
 import com.example.ui.theme.ClsBest
 import com.example.ui.theme.ClsBlunder
+import com.example.ui.theme.ClsBook
 import com.example.ui.theme.ClsBrilliant
 import com.example.ui.theme.ClsExcellent
 import com.example.ui.theme.ClsGood
+import com.example.ui.theme.ClsGreat
 import com.example.ui.theme.ClsInaccuracy
+import com.example.ui.theme.ClsMissedWin
 import com.example.ui.theme.ClsMistake
 
 @Composable
@@ -178,12 +181,15 @@ fun HorizontalEvalBar(
 }
 
 fun classificationColor(cls: MoveClassification): Color = when (cls) {
+    MoveClassification.BOOK -> ClsBook
     MoveClassification.BRILLIANT -> ClsBrilliant
+    MoveClassification.GREAT -> ClsGreat
     MoveClassification.BEST -> ClsBest
     MoveClassification.EXCELLENT -> ClsExcellent
     MoveClassification.GOOD -> ClsGood
     MoveClassification.INACCURACY -> ClsInaccuracy
     MoveClassification.MISTAKE -> ClsMistake
+    MoveClassification.MISSED_WIN -> ClsMissedWin
     MoveClassification.BLUNDER -> ClsBlunder
 }
 

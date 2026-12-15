@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -200,17 +201,30 @@ fun ChessBoardView(
     hiddenPieceTypes: Set<PieceType> = emptySet(),
     legalMovesOverride: List<ChessMove>? = null,
     showCheckHighlight: Boolean = true,
+    animateMoves: Boolean = true,
+    badgeSquare: Square? = null,
+    badgeSymbol: String? = null,
+    badgeColor: Color? = null,
+    celebrationKey: Any? = null,
     onSquareClickOverride: ((Square) -> Unit)? = null,
     onMoveSelected: (ChessMove) -> Unit = {}
 ) {
-    val currentFen = board.toFen()
+    val currentFen = remember(board) { board.toFen() }
     var selectedSquare by remember(board) { mutableStateOf<Square?>(null) }
     var pendingPromotionMoves by remember(board) { mutableStateOf<List<ChessMove>?>(null) }
+    val selectedScale by animateFloatAsState(
+        targetValue = if (interactive && selectedSquare != null) 1.07f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "selectedPieceLift"
+    )
 
     // Synchronous board-diff detection ensures Frame 0 renders the moving piece at `from` without flicker.
     val snapshotTracker = remember { BoardSnapshotTracker(board, currentFen) }
-    val activeAnimation = remember(currentFen) {
-        if (currentFen == snapshotTracker.fen) {
+    val activeAnimation = remember(currentFen, animateMoves) {
+        if (!animateMoves || currentFen == snapshotTracker.fen) {
             null
         } else {
             computeMoveAnimation(snapshotTracker.board, board)
@@ -224,8 +238,8 @@ fun ChessBoardView(
         snapshotTracker.fen = currentFen
     }
 
-    LaunchedEffect(currentFen) {
-        if (activeAnimation != null && !hideAllPieces) {
+    LaunchedEffect(currentFen, animateMoves) {
+        if (animateMoves && activeAnimation != null && !hideAllPieces) {
             animProgress.snapTo(0f)
             animProgress.animateTo(
                 targetValue = 1f,
@@ -235,9 +249,43 @@ fun ChessBoardView(
         finishedAnimFen = currentFen
     }
 
-    val pendingAnim = if (!hideAllPieces && finishedAnimFen != currentFen) activeAnimation else null
+    val pendingAnim = if (animateMoves && !hideAllPieces && finishedAnimFen != currentFen) activeAnimation else null
     val hiddenDestSquares = remember(pendingAnim) {
         pendingAnim?.movingPieces?.map { it.to }?.toSet() ?: emptySet()
+    }
+
+    val badgePop = remember { Animatable(1f) }
+    LaunchedEffect(badgeSquare, badgeSymbol, animateMoves) {
+        if (badgeSquare != null && !badgeSymbol.isNullOrBlank()) {
+            if (animateMoves) {
+                badgePop.snapTo(0.35f)
+                badgePop.animateTo(
+                    targetValue = 1f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    )
+                )
+            } else {
+                badgePop.snapTo(1f)
+            }
+        }
+    }
+
+    val sparkleAnim = remember { Animatable(0f) }
+    var showSparkles by remember { mutableStateOf(false) }
+    LaunchedEffect(celebrationKey, badgeSquare, animateMoves) {
+        if (celebrationKey != null && badgeSquare != null && animateMoves) {
+            showSparkles = true
+            sparkleAnim.snapTo(0f)
+            sparkleAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 720, easing = FastOutSlowInEasing)
+            )
+            showSparkles = false
+        } else {
+            showSparkles = false
+        }
     }
 
     val legalFromSelected = remember(board, selectedSquare, legalMovesOverride) {
@@ -314,25 +362,16 @@ fun ChessBoardView(
                                 }
                             }
 
-                            val selectedScale by animateFloatAsState(
-                                targetValue = if (isSelected) 1.07f else 1f,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                    stiffness = Spring.StiffnessMediumLow
-                                ),
-                                label = "selectedPieceLift"
-                            )
-
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxSize()
-                                    .background(bgColor)
-                                    .semantics {
-                                        contentDescription = sqArabicDesc
-                                    }
-                                    .clickable(
-                                        enabled = interactive,
+                            val sqModifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                                .background(bgColor)
+                                .semantics {
+                                    contentDescription = sqArabicDesc
+                                }
+                                .let { baseMod ->
+                                    if (!interactive) baseMod
+                                    else baseMod.clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null
                                     ) {
@@ -350,7 +389,11 @@ fun ChessBoardView(
                                         } else {
                                             selectedSquare = null
                                         }
-                                    },
+                                    }
+                                }
+
+                            Box(
+                                modifier = sqModifier,
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (isCheckedKing) {
@@ -366,16 +409,21 @@ fun ChessBoardView(
                                 }
 
                                 if (piece != null && !pieceHidden) {
+                                    val pieceScale = if (isSelected) selectedScale else 1f
                                     ChessPieceIcon(
                                         piece = piece,
                                         pieceStyle = pieceStyle,
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .padding(sqSize * 0.055f)
-                                            .graphicsLayer {
-                                                scaleX = selectedScale
-                                                scaleY = selectedScale
-                                            }
+                                            .then(
+                                                if (pieceScale != 1f) {
+                                                    Modifier.graphicsLayer {
+                                                        scaleX = pieceScale
+                                                        scaleY = pieceScale
+                                                    }
+                                                } else Modifier
+                                            )
                                     )
                                 }
 
@@ -524,6 +572,79 @@ fun ChessBoardView(
                         }
                         drawPath(headPath, color = arrow.color)
                     }
+                }
+            }
+
+            if (showSparkles && badgeSquare != null) {
+                val t = sparkleAnim.value.coerceIn(0f, 1f)
+                val primaryGlow = badgeColor ?: Color(0xFF1BACA6)
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val cellPx = size.width / 8f
+                    val bCol = if (flipped) 7 - badgeSquare.file else badgeSquare.file
+                    val bRow = if (flipped) badgeSquare.rank else 7 - badgeSquare.rank
+                    val center = Offset((bCol + 0.5f) * cellPx, (bRow + 0.5f) * cellPx)
+                    val fade = (1f - t).coerceIn(0f, 1f)
+
+                    drawCircle(
+                        color = primaryGlow.copy(alpha = 0.34f * fade),
+                        radius = cellPx * (0.35f + 0.85f * t),
+                        center = center
+                    )
+
+                    val particleCount = 12
+                    for (i in 0 until particleCount) {
+                        val angle = (2.0 * PI * i / particleCount) + t * 0.45
+                        val radius = cellPx * (0.25f + (if (i % 2 == 0) 1.05f else 0.72f) * t)
+                        val px = center.x + (radius * cos(angle)).toFloat()
+                        val py = center.y + (radius * sin(angle)).toFloat()
+                        val pColor = when (i % 3) {
+                            0 -> primaryGlow
+                            1 -> Color(0xFFFFD54F)
+                            else -> Color.White
+                        }.copy(alpha = fade)
+                        drawCircle(
+                            color = pColor,
+                            radius = (cellPx * (if (i % 2 == 0) 0.085f else 0.06f)) * (1f - 0.35f * t),
+                            center = Offset(px, py)
+                        )
+                    }
+                }
+            }
+
+            if (badgeSquare != null && !badgeSymbol.isNullOrBlank() && badgeColor != null) {
+                val bCol = if (flipped) 7 - badgeSquare.file else badgeSquare.file
+                val bRow = if (flipped) badgeSquare.rank else 7 - badgeSquare.rank
+                val badgeDiameter = (sqSize * 0.42f).coerceIn(18.dp, 28.dp)
+                val maxCoord = (boardSize - badgeDiameter - 2.dp).coerceAtLeast(2.dp)
+                val xPos = (sqSize * (bCol + 1) - badgeDiameter * 0.72f).coerceIn(2.dp, maxCoord)
+                val yPos = (sqSize * bRow - badgeDiameter * 0.22f).coerceIn(2.dp, maxCoord)
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .offset(x = xPos, y = yPos)
+                        .size(badgeDiameter)
+                        .graphicsLayer {
+                            val s = badgePop.value
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .clip(CircleShape)
+                        .background(badgeColor)
+                        .border(1.5.dp, Color.White, CircleShape)
+                        .testTag("board_move_badge")
+                        .semantics {
+                            contentDescription = "تصنيف النقلة: $badgeSymbol"
+                        }
+                ) {
+                    Text(
+                        text = badgeSymbol,
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        lineHeight = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1
+                    )
                 }
             }
 

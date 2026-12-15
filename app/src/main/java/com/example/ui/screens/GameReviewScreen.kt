@@ -31,6 +31,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -43,6 +44,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.chess.ChessEngine
 import com.example.data.local.GameReviewEntity
 import com.example.ui.theme.ClsBest
 import com.example.ui.theme.ClsBlunder
@@ -84,6 +86,15 @@ fun GameReviewScreen(
 
         if (activeReview != null) {
             item {
+                val (whitePerfElo, blackPerfElo) = remember(activeReview) {
+                    ChessEngine.estimatePerformanceFromReview(
+                        whiteAccuracy = activeReview.whiteAccuracy,
+                        blackAccuracy = activeReview.blackAccuracy,
+                        blundersCount = activeReview.blundersCount,
+                        mistakesCount = activeReview.mistakesCount,
+                        pgn = activeReview.pgn
+                    )
+                }
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
@@ -99,6 +110,13 @@ fun GameReviewScreen(
                         ) {
                             AccuracyPill("دقة الأبيض", "${activeReview.whiteAccuracy}%", Modifier.weight(1f))
                             AccuracyPill("دقة الأسود", "${activeReview.blackAccuracy}%", Modifier.weight(1f))
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            AccuracyPill("أداء الأبيض (~Elo)", "$whitePerfElo", Modifier.weight(1f))
+                            AccuracyPill("أداء الأسود (~Elo)", "$blackPerfElo", Modifier.weight(1f))
                         }
                     }
                 }
@@ -210,8 +228,17 @@ fun GameReviewScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            val (wRevElo, bRevElo) = remember(rev) {
+                                ChessEngine.estimatePerformanceFromReview(
+                                    whiteAccuracy = rev.whiteAccuracy,
+                                    blackAccuracy = rev.blackAccuracy,
+                                    blundersCount = rev.blundersCount,
+                                    mistakesCount = rev.mistakesCount,
+                                    pgn = rev.pgn
+                                )
+                            }
                             Text(
-                                text = "الدقة: ${rev.whiteAccuracy}% / ${rev.blackAccuracy}% • أخطاء فادحة: ${rev.blundersCount}",
+                                text = "الدقة: ${rev.whiteAccuracy}% / ${rev.blackAccuracy}% • Elo: ~$wRevElo / ~$bRevElo • فادحة: ${rev.blundersCount}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,

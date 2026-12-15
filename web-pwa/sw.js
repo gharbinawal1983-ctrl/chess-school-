@@ -1,13 +1,18 @@
-// Service Worker لتطبيق الويب التقدمي (PWA) — مدرسة الشطرنج
-// يدعم التثبيت والعمل دون اتصال مع حفظ التحليلات المثبتة محليًا
+// Service Worker v2 لتطبيق الويب التقدمي (PWA) — مدرسة الشطرنج
+// يخزّن واجهة التطبيق وعمّال المحرك (Workers) والتحليلات للعمل دون اتصال مع تحديث خلفي سريع
 
-const STATIC_CACHE = 'chess-school-static-v1';
-const ANALYSES_CACHE = 'chess-school-saved-analyses-v1';
+const STATIC_CACHE = 'chess-school-static-v4';
+const ANALYSES_CACHE = 'chess-school-saved-analyses-v2';
 
 const APP_SHELL_FILES = [
   './',
   './index.html',
-  './manifest.webmanifest'
+  './manifest.webmanifest',
+  './js/storageCache.js',
+  './js/cornerCoach.js',
+  './js/pwaAnalyzer.js',
+  './workers/engineManager.js',
+  './workers/chessWorker.js'
 ];
 
 self.addEventListener('install', (event) => {
@@ -34,7 +39,6 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
 
-  // مسار افتراضي محلي لقراءة/تخزين التحليلات المحفوظة دون اتصال
   if (url.pathname.endsWith('/api/saved-analyses') && req.method === 'GET') {
     event.respondWith(
       caches.open(ANALYSES_CACHE).then(async (cache) => {
@@ -47,7 +51,7 @@ self.addEventListener('fetch', (event) => {
 
   if (req.method !== 'GET') return;
 
-  // استراتيجية Cache-First لواجهة التطبيق مع تحديث في الخلفية
+  // Stale-While-Revalidate لواجهة التطبيق وملفات المحرك لضمان سرعة التشغيل الفوري
   event.respondWith(
     caches.match(req).then((cached) => {
       const networkFetch = fetch(req)
@@ -64,7 +68,6 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-// استقبال التحليلات المثبتة من الصفحة لحفظها في الكاش
 self.addEventListener('message', (event) => {
   if (event.data?.type === 'CACHE_SAVED_ANALYSES') {
     const payload = JSON.stringify(event.data.analyses || []);

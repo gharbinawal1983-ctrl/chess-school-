@@ -92,12 +92,15 @@ data class ChessMove(
 }
 
 enum class MoveClassification(val arabicLabel: String, val badgeSymbol: String) {
+    BOOK("كتاب افتتاحي", "📖"),
     BRILLIANT("مذهلة", "!!"),
+    GREAT("عظيمة", "!"),
     BEST("أفضل نقلة", "★"),
-    EXCELLENT("جيدة جدًا", "!"),
+    EXCELLENT("ممتازة", "✓"),
     GOOD("جيدة", "✓"),
     INACCURACY("غير دقيقة", "?!"),
     MISTAKE("خطأ", "?"),
+    MISSED_WIN("فوز ضائع", "×"),
     BLUNDER("خطأ فادح", "??")
 }
 
@@ -124,5 +127,24 @@ data class AnalyzedMove(
     val bestMoveSan: String?,
     val classification: MoveClassification,
     val isMateScore: Boolean = false,
-    val mateIn: Int? = null
+    val mateIn: Int? = null,
+    val secondBestEvalCp: Int? = null,
+    val isSacrifice: Boolean = false,
+    val isOnlyMove: Boolean = false
+)
+
+data class PlayerPerformanceElo(
+    val color: PieceColor,
+    val estimatedElo: Int,
+    val accuracy: Int,
+    val avgCpl: Int,
+    val moveCount: Int,
+    val tierArabic: String,
+    val confidenceArabic: String
+)
+
+data class PerformanceEloReport(
+    val white: PlayerPerformanceElo,
+    val black: PlayerPerformanceElo,
+    val isProvisional: Boolean
 )

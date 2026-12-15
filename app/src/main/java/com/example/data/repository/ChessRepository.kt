@@ -132,12 +132,17 @@ class ChessRepository(
                 put("cls", m.classification.name)
                 put("isMate", m.isMateScore)
                 put("mateIn", m.mateIn ?: 0)
+                if (m.secondBestEvalCp != null) put("secondBestEval", m.secondBestEvalCp)
+                put("isSacrifice", m.isSacrifice)
+                put("isOnlyMove", m.isOnlyMove)
             })
         }
-        // Automatically enqueue severe blunders/mistakes for spaced repetition review
+        // Automatically enqueue severe blunders/mistakes/missed wins for spaced repetition review
         analyzedMoves
             .filter {
-                (it.classification == MoveClassification.BLUNDER || it.classification == MoveClassification.MISTAKE) &&
+                (it.classification == MoveClassification.BLUNDER ||
+                    it.classification == MoveClassification.MISTAKE ||
+                    it.classification == MoveClassification.MISSED_WIN) &&
                     !it.bestMoveUci.isNullOrBlank()
             }
             .take(3)
@@ -202,6 +207,9 @@ class ChessRepository(
                     .getOrDefault(MoveClassification.GOOD)
                 val isMate = obj.optBoolean("isMate", false)
                 val mateInVal = obj.optInt("mateIn", 0)
+                val secondBestEvalCp = if (obj.has("secondBestEval") && !obj.isNull("secondBestEval")) {
+                    obj.optInt("secondBestEval")
+                } else null
                 out.add(
                     AnalyzedMove(
                         ply = obj.optInt("ply", i + 1),
@@ -216,7 +224,10 @@ class ChessRepository(
                         bestMoveSan = obj.optString("bestSan").takeIf { it.isNotBlank() },
                         classification = cls,
                         isMateScore = isMate,
-                        mateIn = if (isMate) mateInVal else null
+                        mateIn = if (isMate) mateInVal else null,
+                        secondBestEvalCp = secondBestEvalCp,
+                        isSacrifice = obj.optBoolean("isSacrifice", false),
+                        isOnlyMove = obj.optBoolean("isOnlyMove", false)
                     )
                 )
                 board = nextBoard
@@ -382,6 +393,7 @@ class ChessRepository(
         val badMoves = analyzedMoves.filter {
             it.classification == MoveClassification.INACCURACY ||
                 it.classification == MoveClassification.MISTAKE ||
+                it.classification == MoveClassification.MISSED_WIN ||
                 it.classification == MoveClassification.BLUNDER
         }
         val openingErrors = badMoves.count { it.ply <= 16 }
@@ -389,7 +401,9 @@ class ChessRepository(
         val endgameErrors = badMoves.count { it.ply > 50 }
 
         val blunders = analyzedMoves.count { it.classification == MoveClassification.BLUNDER }
-        val mistakes = analyzedMoves.count { it.classification == MoveClassification.MISTAKE }
+        val mistakes = analyzedMoves.count {
+            it.classification == MoveClassification.MISTAKE || it.classification == MoveClassification.MISSED_WIN
+        }
         val inaccuracies = analyzedMoves.count { it.classification == MoveClassification.INACCURACY }
 
         val pattern = when {
@@ -408,7 +422,12 @@ class ChessRepository(
         val strengths = buildList {
             if (openingErrors == 0) add("افتتاح متماسك وبداية قوية للانتشار")
             if (whiteAcc >= 80 || blackAcc >= 80) add("دقة عامة مرتفعة في اختيار النقلات المنطقية")
-            if (analyzedMoves.any { it.classification == MoveClassification.BRILLIANT || it.classification == MoveClassification.BEST }) {
+            if (analyzedMoves.any {
+                    it.classification == MoveClassification.BRILLIANT ||
+                        it.classification == MoveClassification.GREAT ||
+                        it.classification == MoveClassification.BEST
+                }
+            ) {
                 add("التقاط نقلات محرك دقيقة في اللحظات الحرجة")
             }
             if (isEmpty()) add("إصرار جيد في استكمال الدور ومحاولة إيجاد فرص مضادة")

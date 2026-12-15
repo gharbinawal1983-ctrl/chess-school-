@@ -60,7 +60,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -90,6 +92,7 @@ import com.example.data.local.BoardPalette
 import com.example.data.local.PieceStyle
 import com.example.ui.components.BoardArrow
 import com.example.ui.components.ChessBoardView
+import com.example.ui.components.CornerCoachOverlay
 import com.example.ui.components.MoveClassificationBadge
 import com.example.ui.components.VerticalEvalBar
 import com.example.ui.components.classificationColor
@@ -120,6 +123,12 @@ fun AnalysisScreen(
     var pgnInput by remember { mutableStateOf("") }
     val focusRequester = remember { FocusRequester() }
 
+    DisposableEffect(viewModel) {
+        onDispose {
+            viewModel.stopActiveAnalysis()
+        }
+    }
+
     LaunchedEffect(Unit) {
         runCatching { focusRequester.requestFocus() }
     }
@@ -136,9 +145,15 @@ fun AnalysisScreen(
         }
     }
 
-    val currentBoard = state.boardsTimeline.getOrElse(state.currentPly) { state.boardsTimeline.first() }
-    val currentMove = if (state.currentPly > 0) state.rawMoves.getOrNull(state.currentPly - 1)?.first else null
-    val currentAnalyzed = if (state.currentPly > 0) state.analyzedMoves.getOrNull(state.currentPly - 1) else null
+    val currentBoard by remember(state.boardsTimeline, state.currentPly) {
+        derivedStateOf { state.boardsTimeline.getOrElse(state.currentPly) { state.boardsTimeline.first() } }
+    }
+    val currentMove by remember(state.rawMoves, state.currentPly) {
+        derivedStateOf { if (state.currentPly > 0) state.rawMoves.getOrNull(state.currentPly - 1)?.first else null }
+    }
+    val currentAnalyzed by remember(state.analyzedMoves, state.currentPly) {
+        derivedStateOf { if (state.currentPly > 0) state.analyzedMoves.getOrNull(state.currentPly - 1) else null }
+    }
 
     val bestArrow = remember(currentAnalyzed, state.currentEval, state.tablebaseResult) {
         val tbUci = state.tablebaseResult?.bestMoveUci
@@ -149,45 +164,65 @@ fun AnalysisScreen(
             if (from != null && to != null) listOf(BoardArrow(from, to, Color(0xCC1B8A5A))) else emptyList()
         } else emptyList()
     }
+    val activeAnalyzed = currentAnalyzed
+    val celebrationKey = remember(activeAnalyzed, state.isAnalyzing, state.isAutoPlaying) {
+        if (activeAnalyzed != null &&
+            !state.isAnalyzing &&
+            !state.isAutoPlaying &&
+            (activeAnalyzed.classification == MoveClassification.BRILLIANT ||
+                activeAnalyzed.classification == MoveClassification.GREAT)
+        ) {
+            "${activeAnalyzed.ply}_${activeAnalyzed.classification.name}"
+        } else null
+    }
+    val classificationSummaryCounts = remember(state.analyzedMoves) {
+        MoveClassification.entries.mapNotNull { cls ->
+            val whiteCount = state.analyzedMoves.count { it.ply % 2 == 1 && it.classification == cls }
+            val blackCount = state.analyzedMoves.count { it.ply % 2 == 0 && it.classification == cls }
+            val total = whiteCount + blackCount
+            if (total > 0) Triple(cls, whiteCount, blackCount) else null
+        }
+    }
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .focusRequester(focusRequester)
-            .focusable()
-            .onPreviewKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown) {
-                    when (event.key) {
-                        Key.DirectionRight -> {
-                            viewModel.jumpToPly(state.currentPly + 1, fromUser = true)
-                            true
+    Box(modifier = modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .focusRequester(focusRequester)
+                .focusable()
+                .onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown) {
+                        when (event.key) {
+                            Key.DirectionRight -> {
+                                viewModel.jumpToPly(state.currentPly + 1, fromUser = true)
+                                true
+                            }
+                            Key.DirectionLeft -> {
+                                viewModel.jumpToPly(state.currentPly - 1, fromUser = true)
+                                true
+                            }
+                            Key.Spacebar -> {
+                                viewModel.toggleAutoPlay()
+                                true
+                            }
+                            Key.MoveHome -> {
+                                viewModel.jumpToPly(0, fromUser = true)
+                                true
+                            }
+                            Key.MoveEnd -> {
+                                viewModel.jumpToPly(state.boardsTimeline.lastIndex, fromUser = true)
+                                true
+                            }
+                            else -> false
                         }
-                        Key.DirectionLeft -> {
-                            viewModel.jumpToPly(state.currentPly - 1, fromUser = true)
-                            true
-                        }
-                        Key.Spacebar -> {
-                            viewModel.toggleAutoPlay()
-                            true
-                        }
-                        Key.MoveHome -> {
-                            viewModel.jumpToPly(0, fromUser = true)
-                            true
-                        }
-                        Key.MoveEnd -> {
-                            viewModel.jumpToPly(state.boardsTimeline.lastIndex, fromUser = true)
-                            true
-                        }
-                        else -> false
-                    }
-                } else false
-            },
-        contentPadding = PaddingValues(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+                    } else false
+                },
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 92.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
         // Import Panel (hidden in Focus Mode)
         if (!focusMode) {
-        item {
+        item(key = "import_panel") {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("استيراد مباراة للتحليل", style = MaterialTheme.typography.titleMedium)
@@ -293,7 +328,10 @@ fun AnalysisScreen(
             item {
                 Text("المباريات المستوردة (${ArabicFormatters.gamesCount(state.importedGames.size)})", style = MaterialTheme.typography.titleSmall)
             }
-            items(state.importedGames.take(6)) { game ->
+            items(
+                items = state.importedGames.take(6),
+                key = { game -> "${game.whiteName}_${game.blackName}_${game.dateLabel}_${game.pgn.hashCode()}" }
+            ) { game ->
                 val isSelected = state.activeGameItem == game
                 Card(
                     colors = CardDefaults.cardColors(
@@ -340,7 +378,7 @@ fun AnalysisScreen(
         }
 
         // Board + Eval Bar
-        item {
+        item(key = "board_and_eval") {
             state.activeGameItem?.let { g ->
                 Text(
                     text = "${g.whiteName} ضد ${g.blackName} (${g.result})",
@@ -368,6 +406,11 @@ fun AnalysisScreen(
                     showCoordinates = showCoordinates,
                     showLegalMoveDots = showLegalMoveDots,
                     highlightLastMove = highlightLastMove,
+                    animateMoves = !state.isAnalyzing && !state.isAutoPlaying,
+                    badgeSquare = activeAnalyzed?.move?.to,
+                    badgeSymbol = activeAnalyzed?.classification?.badgeSymbol,
+                    badgeColor = activeAnalyzed?.classification?.let(::classificationColor),
+                    celebrationKey = celebrationKey,
                     palette = boardPalette,
                     pieceStyle = pieceStyle,
                     lastMove = currentMove?.let { it.from to it.to },
@@ -440,11 +483,27 @@ fun AnalysisScreen(
                         .fillMaxWidth()
                         .padding(vertical = 6.dp)
                 )
-                Text(
-                    text = "جاري تحليل المباراة بالمحرك المحلي (${(state.analysisProgress * 100).toInt()}%)...",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (state.totalPlies > 0) {
+                            "جاري تحليل النقلة ${state.completedPlies} من ${state.totalPlies} (${(state.analysisProgress * 100).toInt()}%)..."
+                        } else {
+                            "جاري تحليل المباراة بالمحرك المحلي (${(state.analysisProgress * 100).toInt()}%)..."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    TextButton(
+                        onClick = viewModel::stopActiveAnalysis,
+                        modifier = Modifier.testTag("stop_analysis_btn")
+                    ) {
+                        Text("إيقاف")
+                    }
+                }
             }
 
             if (!focusMode) {
@@ -490,21 +549,21 @@ fun AnalysisScreen(
         }
 
         if (!focusMode) {
-            item {
+            item(key = "multipv_card") {
                 AnalysisMultiPvCard(
                     lines = state.currentEval.topLines,
                     isCloudSource = state.isCloudEval
                 )
             }
-            item {
+            item(key = "theme_bar") {
                 AnalysisBoardThemeBar(
                     selectedPalette = boardPalette,
                     onSelectBoardPalette = onSelectBoardPalette
                 )
             }
-            item {
+            item(key = "export_share_card") {
                 AnalysisExportShareCard(
-                    currentFen = currentBoard.toFen(),
+                    currentFen = remember(currentBoard) { currentBoard.toFen() },
                     state = state,
                     viewModel = viewModel
                 )
@@ -512,8 +571,8 @@ fun AnalysisScreen(
         }
 
         // Current Move Classification & Explanation
-        if (!focusMode && currentAnalyzed != null) {
-            item {
+        if (!focusMode && activeAnalyzed != null) {
+            item(key = "current_move_card") {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(
@@ -522,17 +581,54 @@ fun AnalysisScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "النقلة ${(currentAnalyzed.ply + 1) / 2}: ${currentAnalyzed.san}",
+                                text = "النقلة ${(activeAnalyzed.ply + 1) / 2}: ${activeAnalyzed.san}",
                                 style = MaterialTheme.typography.titleMedium
                             )
-                            MoveClassificationBadge(currentAnalyzed.classification)
+                            MoveClassificationBadge(activeAnalyzed.classification)
                         }
-                        if (!currentAnalyzed.bestMoveSan.isNullOrBlank()) {
+                        if (activeAnalyzed.isSacrifice || activeAnalyzed.isOnlyMove) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (activeAnalyzed.isSacrifice) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = classificationColor(MoveClassification.BRILLIANT).copy(alpha = 0.16f)
+                                    ) {
+                                        Text(
+                                            text = "تضحية تكتيكية !!",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = classificationColor(MoveClassification.BRILLIANT),
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                                if (activeAnalyzed.isOnlyMove) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = classificationColor(MoveClassification.GREAT).copy(alpha = 0.16f)
+                                    ) {
+                                        Text(
+                                            text = "نقلة وحيدة حاسمة !",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = classificationColor(MoveClassification.GREAT),
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        if (!activeAnalyzed.bestMoveSan.isNullOrBlank()) {
                             Text(
-                                text = "أفضل نقلة للمحرك: ${currentAnalyzed.bestMoveSan} • التقييم: ${state.currentEval.formatScore()}",
+                                text = "أفضل نقلة للمحرك: ${activeAnalyzed.bestMoveSan} • التقييم: ${state.currentEval.formatScore()}",
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
+                        Text(
+                            text = ChessEngine.buildHeuristicArabicExplanation(activeAnalyzed),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         OutlinedButton(
                             onClick = viewModel::requestMoveExplanation,
                             enabled = !state.isLoadingAiExplanation && !isOffline
@@ -580,9 +676,110 @@ fun AnalysisScreen(
             }
         }
 
+        val eloReport = state.performanceElo
+        if (!focusMode && eloReport != null) {
+            item(key = "performance_elo_card") {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    modifier = Modifier.testTag("performance_elo_card")
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "تقدير تصنيف الأداء (Performance Elo)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer
+                            ) {
+                                Text(
+                                    text = if (eloReport.isProvisional) "تقدير أولي" else "تقدير مكتمل",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            PlayerEloCardBox(
+                                playerLabel = state.activeGameItem?.whiteName?.ifBlank { "الأبيض" } ?: "الأبيض",
+                                isWhitePiece = true,
+                                estimatedElo = eloReport.white.estimatedElo,
+                                accuracy = eloReport.white.accuracy,
+                                avgCpl = eloReport.white.avgCpl,
+                                tierArabic = eloReport.white.tierArabic,
+                                modifier = Modifier.weight(1f)
+                            )
+                            PlayerEloCardBox(
+                                playerLabel = state.activeGameItem?.blackName?.ifBlank { "الأسود" } ?: "الأسود",
+                                isWhitePiece = false,
+                                estimatedElo = eloReport.black.estimatedElo,
+                                accuracy = eloReport.black.accuracy,
+                                avgCpl = eloReport.black.avgCpl,
+                                tierArabic = eloReport.black.tierArabic,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!focusMode && classificationSummaryCounts.isNotEmpty()) {
+            item(key = "classification_summary_card") {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier.testTag("classification_summary_card")
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("ملخص تصنيف النقلات (Chess.com)", style = MaterialTheme.typography.titleSmall)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            classificationSummaryCounts.forEach { (cls, whiteCount, blackCount) ->
+                                val c = classificationColor(cls)
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = c.copy(alpha = 0.14f)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = cls.badgeSymbol,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = c
+                                        )
+                                        Text(
+                                            text = "${cls.arabicLabel}: $whiteCount/$blackCount",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Move list
         if (!focusMode && state.sanMoves.isNotEmpty()) {
-            item {
+            item(key = "move_list_card") {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text("نقلات المباراة", style = MaterialTheme.typography.titleSmall)
@@ -618,12 +815,21 @@ fun AnalysisScreen(
                                             fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
                                         )
                                         if (cls != null) {
+                                            val c = classificationColor(cls)
                                             Box(
+                                                contentAlignment = Alignment.Center,
                                                 modifier = Modifier
-                                                    .size(7.dp)
                                                     .clip(CircleShape)
-                                                    .background(classificationColor(cls))
-                                            )
+                                                    .background(c)
+                                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                                            ) {
+                                                Text(
+                                                    text = cls.badgeSymbol,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = Color.White
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -632,6 +838,19 @@ fun AnalysisScreen(
                     }
                 }
             }
+        }
+        }
+
+        if (state.cornerCoach.isVisible) {
+            CornerCoachOverlay(
+                coachState = state.cornerCoach,
+                isOffline = isOffline,
+                onSelectPersona = viewModel::selectCoachPersona,
+                onToggleExpanded = viewModel::toggleCornerCoachExpanded,
+                onRequestGemini = { viewModel.requestCornerCoachGeminiComment(isOffline = isOffline) },
+                onToggleAutoGemini = viewModel::toggleCornerCoachAutoGemini,
+                modifier = Modifier.align(Alignment.BottomEnd)
+            )
         }
     }
 
@@ -664,5 +883,66 @@ fun AnalysisScreen(
                 TextButton(onClick = { showPgnDialog = false }) { Text("إلغاء") }
             }
         )
+    }
+}
+
+@Composable
+private fun PlayerEloCardBox(
+    playerLabel: String,
+    isWhitePiece: Boolean,
+    estimatedElo: Int,
+    accuracy: Int,
+    avgCpl: Int,
+    tierArabic: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(if (isWhitePiece) Color(0xFFF5F5F5) else Color(0xFF222222))
+                )
+                Text(
+                    text = playerLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = "~$estimatedElo",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = "الدقة $accuracy% • ACPL $avgCpl",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = tierArabic,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.secondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }

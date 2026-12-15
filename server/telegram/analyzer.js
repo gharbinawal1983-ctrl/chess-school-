@@ -4,6 +4,9 @@
 const { Chess } = require('chess.js');
 
 const PIECE_VALUES = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
+const FEN_EVAL_CACHE = new Map();
+const MAX_CACHE_ENTRIES = 500;
+const CACHE_TTL_MS = 10 * 60 * 1000;
 
 function evaluateMaterialFallback(chess) {
   let score = 0;
@@ -94,6 +97,12 @@ function buildLocalizedExplanation(chess, bestSan, cp, mate, lang) {
 
 async function analyzeFenPosition(rawFen, lang = 'ar') {
   const fen = String(rawFen || '').trim();
+  const cacheKey = `${fen}|${lang}`;
+  const cachedEntry = FEN_EVAL_CACHE.get(cacheKey);
+  if (cachedEntry && (Date.now() - cachedEntry.ts) < CACHE_TTL_MS) {
+    return { ...cachedEntry.result, cached: true };
+  }
+
   let chess;
   try {
     chess = new Chess(fen);
@@ -148,7 +157,7 @@ async function analyzeFenPosition(rawFen, lang = 'ar') {
     }
   }
 
-  return {
+  const finalResult = {
     ok: true,
     fen,
     source,
@@ -157,6 +166,12 @@ async function analyzeFenPosition(rawFen, lang = 'ar') {
     mate,
     message: buildLocalizedExplanation(chess, bestSan, cp, mate, lang)
   };
+  if (FEN_EVAL_CACHE.size >= MAX_CACHE_ENTRIES) {
+    const oldest = FEN_EVAL_CACHE.keys().next().value;
+    if (oldest) FEN_EVAL_CACHE.delete(oldest);
+  }
+  FEN_EVAL_CACHE.set(cacheKey, { ts: Date.now(), result: finalResult });
+  return finalResult;
 }
 
 module.exports = { analyzeFenPosition };

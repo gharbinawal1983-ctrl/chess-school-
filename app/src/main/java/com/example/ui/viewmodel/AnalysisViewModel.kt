@@ -6,9 +6,16 @@ import com.example.chess.AnalyzedMove
 import com.example.chess.ChessBoard
 import com.example.chess.ChessEngine
 import com.example.chess.ChessMove
+import com.example.chess.CoachCommentGenerator
+import com.example.chess.CoachPersona
+import com.example.chess.CornerCoachState
 import com.example.chess.EngineEvaluation
+import com.example.chess.EngineManager
 import com.example.chess.ParsedPgnGame
+import com.example.chess.PerformanceEloReport
 import com.example.chess.PgnParser
+import com.example.data.firebase.GeminiCoachResult
+import com.example.data.firebase.GeminiCoachService
 import com.example.data.local.GameReviewEntity
 import com.example.data.local.SavedGameEntity
 import com.example.data.remote.AiExplanationResult
@@ -16,6 +23,7 @@ import com.example.data.remote.ApiResult
 import com.example.data.remote.ImportedGameItem
 import com.example.data.remote.TablebaseResult
 import com.example.data.repository.ChessRepository
+import com.example.ui.theme.AppLanguage
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,7 +54,10 @@ data class AnalysisUiState(
     val boardFlipped: Boolean = false,
     val isAnalyzing: Boolean = false,
     val analysisProgress: Float = 0f,
+    val completedPlies: Int = 0,
+    val totalPlies: Int = 0,
     val analyzedMoves: List<AnalyzedMove> = emptyList(),
+    val performanceElo: PerformanceEloReport? = null,
     val currentEval: EngineEvaluation = EngineEvaluation(scoreCpWhite = 20),
     val isCloudEval: Boolean = false,
     val tablebaseQualifies: Boolean = false,
@@ -58,12 +69,14 @@ data class AnalysisUiState(
     val activeCoachReview: GameReviewEntity? = null,
     val isAutoPlaying: Boolean = false,
     val lastShareLink: String? = null,
+    val cornerCoach: CornerCoachState = CornerCoachState(),
     val statusMessage: String? = null,
     val errorMessage: String? = null
 )
 
 class AnalysisViewModel(
-    private val repository: ChessRepository
+    private val repository: ChessRepository,
+    private val geminiCoachService: GeminiCoachService = GeminiCoachService()
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AnalysisUiState())
@@ -78,21 +91,29 @@ class AnalysisViewModel(
     private var analysisJob: Job? = null
     private var liveEvalJob: Job? = null
     private var autoPlayJob: Job? = null
+    private var cornerCoachGeminiJob: Job? = null
+    private var currentAppLanguage: AppLanguage = AppLanguage.AUTO
 
     init {
         viewModelScope.launch {
-            val s = repository.settingsRepository.settingsFlow.firstOrNull()
-            if (s != null) {
-                val user = if (_uiState.value.selectedPlatform == ImportPlatform.CHESS_COM) {
-                    s.lastChessComUser
-                } else {
-                    s.lastLichessUser
+            var initializedUser = false
+            repository.settingsRepository.settingsFlow.collect { s ->
+                currentAppLanguage = s.appLanguage
+                if (!initializedUser) {
+                    initializedUser = true
+                    val user = if (_uiState.value.selectedPlatform == ImportPlatform.CHESS_COM) {
+                        s.lastChessComUser
+                    } else {
+                        s.lastLichessUser
+                    }
+                    if (user.isNotBlank()) {
+                        _uiState.update { it.copy(usernameInput = user) }
+                    }
                 }
-                if (user.isNotBlank()) {
-                    _uiState.update { it.copy(usernameInput = user) }
-                }
+                refreshCornerCoachComment(triggerAutoGemini = false)
             }
         }
+        refreshCornerCoachComment(triggerAutoGemini = false)
     }
 
     fun selectPlatform(platform: ImportPlatform) {
@@ -194,6 +215,7 @@ class AnalysisViewModel(
                 rawMoves = emptyList(),
                 currentPly = 0,
                 analyzedMoves = emptyList(),
+                performanceElo = null,
                 isAnalyzing = false,
                 analysisProgress = 0f,
                 aiExplanation = null,
@@ -201,6 +223,7 @@ class AnalysisViewModel(
                 statusMessage = "تم تحميل الموقف المخصص للتحليل."
             )
         }
+        refreshCornerCoachComment(triggerAutoGemini = false)
         evaluateCurrentPosition()
     }
 
@@ -253,13 +276,38 @@ class AnalysisViewModel(
                 rawMoves = parsed.moves,
                 currentPly = 0,
                 analyzedMoves = preAnalyzed,
+                performanceElo = if (preAnalyzed.size >= 2) {
+                    ChessEngine.estimatePerformanceElo(
+                        moves = preAnalyzed,
+                        whiteHeaderElo = item.whiteElo,
+                        blackHeaderElo = item.blackElo,
+                        result = item.result
+                    )
+                } else null,
                 isAnalyzing = false,
                 analysisProgress = if (preAnalyzed.isNotEmpty()) 1f else 0f,
                 aiExplanation = null,
                 errorMessage = null
             )
         }
+        refreshCornerCoachComment(triggerAutoGemini = false)
         evaluateCurrentPosition()
+    }
+
+    fun stopActiveAnalysis() {
+        analysisJob?.cancel()
+        analysisJob = null
+        liveEvalJob?.cancel()
+        liveEvalJob = null
+        EngineManager.stop("analysis_screen")
+        _uiState.update { it.copy(isAnalyzing = false) }
+    }
+
+    override fun onCleared() {
+        stopActiveAnalysis()
+        stopAutoPlay()
+        cornerCoachGeminiJob?.cancel()
+        super.onCleared()
     }
 
     fun runFullAnalysis() {
@@ -270,14 +318,33 @@ class AnalysisViewModel(
             return
         }
         analysisJob?.cancel()
-        analysisJob = viewModelScope.launch {
+        val job = viewModelScope.launch {
             val depth = repository.settingsRepository.settingsFlow.firstOrNull()?.engineDepth ?: 14
-            _uiState.update { it.copy(isAnalyzing = true, analysisProgress = 0f, analyzedMoves = emptyList(), errorMessage = null) }
+            _uiState.update {
+                it.copy(
+                    isAnalyzing = true,
+                    analysisProgress = 0f,
+                    completedPlies = 0,
+                    totalPlies = moves.size,
+                    analyzedMoves = emptyList(),
+                    performanceElo = null,
+                    errorMessage = null
+                )
+            }
             val startBoard = state.boardsTimeline.firstOrNull() ?: ChessBoard.initial()
+            val activeItem = state.activeGameItem
             ChessEngine.analyzeGame(startBoard, moves, depth).collect { progress ->
                 val frac = if (progress.totalPlies > 0) {
                     progress.completedPlies.toFloat() / progress.totalPlies
                 } else 1f
+                val eloReport = if (progress.analyzedMoves.size >= 2 || progress.isFinished) {
+                    ChessEngine.estimatePerformanceElo(
+                        moves = progress.analyzedMoves,
+                        whiteHeaderElo = activeItem?.whiteElo,
+                        blackHeaderElo = activeItem?.blackElo,
+                        result = activeItem?.result
+                    )
+                } else null
                 _uiState.update { curr ->
                     val evalForCurrentPly = if (curr.currentPly > 0 && curr.currentPly <= progress.analyzedMoves.size) {
                         val m = progress.analyzedMoves[curr.currentPly - 1]
@@ -290,14 +357,20 @@ class AnalysisViewModel(
                     } else curr.currentEval
                     curr.copy(
                         analyzedMoves = progress.analyzedMoves,
+                        performanceElo = eloReport,
                         analysisProgress = frac,
+                        completedPlies = progress.completedPlies,
+                        totalPlies = progress.totalPlies,
                         isAnalyzing = !progress.isFinished,
                         currentEval = evalForCurrentPly,
                         statusMessage = if (progress.isFinished) "اكتمل تحليل المباراة!" else null
                     )
                 }
+                refreshCornerCoachComment(triggerAutoGemini = false)
             }
         }
+        analysisJob = job
+        EngineManager.registerJob("analysis_screen", job)
     }
 
     fun saveAnalysisLocally() {
@@ -345,7 +418,13 @@ class AnalysisViewModel(
             ChessEngine.calculateAccuracy(state.analyzedMoves, com.example.chess.PieceColor.BLACK)
         } else null
         val accLine = if (whiteAcc != null && blackAcc != null) {
-            "\nدقة الأبيض: $whiteAcc% | دقة الأسود: $blackAcc%"
+            val eloReport = state.performanceElo ?: ChessEngine.estimatePerformanceElo(
+                moves = state.analyzedMoves,
+                whiteHeaderElo = item.whiteElo,
+                blackHeaderElo = item.blackElo,
+                result = item.result
+            )
+            "\nدقة الأبيض: $whiteAcc% (~${eloReport.white.estimatedElo} Elo) | دقة الأسود: $blackAcc% (~${eloReport.black.estimatedElo} Elo)"
         } else ""
         return "تحليل مباراة في مدرسة الشطرنج:\n${item.whiteName} ضد ${item.blackName} (${item.result})$accLine\nرابط التحليل: $webLink\nفتح مباشر في التطبيق: $appLink\n\n${buildAnnotatedExportText()}"
     }
@@ -425,6 +504,7 @@ class AnalysisViewModel(
                 aiNeedsSettingsPrompt = false
             )
         }
+        refreshCornerCoachComment(triggerAutoGemini = true)
         evaluateCurrentPosition(preserveAnalyzedScore = analyzed != null)
     }
 
@@ -448,6 +528,10 @@ class AnalysisViewModel(
             val s = repository.settingsRepository.settingsFlow.firstOrNull()
             val depth = s?.engineDepth ?: 14
             val useCloud = s?.cloudEngineEnabled ?: false
+            val cached = EngineManager.getCachedEvaluation(board.toFen(), depth, multiPv = 3)
+            if (cached == null) {
+                delay(75L) // Debounce rapid ply scrubbing while keeping cached hits instant
+            }
             val (eval, isCloud) = repository.advancedRemote.evaluateWithOptionalCloud(
                 board = board,
                 localDepth = depth,
@@ -461,6 +545,7 @@ class AnalysisViewModel(
                 } else eval
                 curr.copy(currentEval = mergedEval, isCloudEval = isCloud)
             }
+            refreshCornerCoachComment(triggerAutoGemini = false)
             if (qualifiesTb) {
                 when (val tb = repository.probeTablebase(board.toFen())) {
                     is ApiResult.Success -> _uiState.update {
@@ -548,5 +633,157 @@ class AnalysisViewModel(
 
     fun deleteSavedReview(id: Long) {
         viewModelScope.launch { repository.deleteCoachReview(id) }
+    }
+
+    fun selectCoachPersona(persona: CoachPersona) {
+        _uiState.update {
+            it.copy(
+                cornerCoach = it.cornerCoach.copy(
+                    selectedPersona = persona,
+                    isExpanded = true,
+                    geminiError = null
+                )
+            )
+        }
+        refreshCornerCoachComment(triggerAutoGemini = true)
+    }
+
+    fun toggleCornerCoachExpanded() {
+        val nextExpanded = !_uiState.value.cornerCoach.isExpanded
+        _uiState.update {
+            it.copy(cornerCoach = it.cornerCoach.copy(isExpanded = nextExpanded))
+        }
+        if (nextExpanded) {
+            refreshCornerCoachComment(triggerAutoGemini = true)
+        }
+    }
+
+    fun toggleCornerCoachAutoGemini() {
+        val nextAuto = !_uiState.value.cornerCoach.autoAskGemini
+        _uiState.update {
+            it.copy(cornerCoach = it.cornerCoach.copy(autoAskGemini = nextAuto))
+        }
+        if (nextAuto) {
+            requestCornerCoachGeminiComment()
+        }
+    }
+
+    fun requestCornerCoachGeminiComment(isOffline: Boolean = false) {
+        val state = _uiState.value
+        val coach = state.cornerCoach
+        val board = state.boardsTimeline.getOrElse(state.currentPly) { state.boardsTimeline.first() }
+        val fen = board.toFen()
+        val analyzed = if (state.currentPly > 0) state.analyzedMoves.getOrNull(state.currentPly - 1) else null
+        val san = analyzed?.san ?: if (state.currentPly > 0) state.sanMoves.getOrNull(state.currentPly - 1) else null
+        val persona = coach.selectedPersona
+        val lang = currentAppLanguage
+
+        val cached = geminiCoachService.getCachedPersonaComment(persona, fen, san, lang)
+        if (!cached.isNullOrBlank()) {
+            _uiState.update {
+                it.copy(
+                    cornerCoach = it.cornerCoach.copy(
+                        geminiComment = cached,
+                        isGeminiLoading = false,
+                        geminiError = null
+                    )
+                )
+            }
+            return
+        }
+
+        if (isOffline) {
+            _uiState.update {
+                it.copy(
+                    cornerCoach = it.cornerCoach.copy(
+                        isGeminiLoading = false,
+                        geminiError = "غير متصل بالإنترنت — يُعرض التوجيه المحلي الفوري حاليًا."
+                    )
+                )
+            }
+            return
+        }
+
+        cornerCoachGeminiJob?.cancel()
+        cornerCoachGeminiJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    cornerCoach = it.cornerCoach.copy(
+                        isGeminiLoading = true,
+                        geminiError = null
+                    )
+                )
+            }
+            val result = geminiCoachService.generatePersonaMoveComment(
+                persona = persona,
+                fen = fen,
+                moveSan = san,
+                classificationLabel = analyzed?.classification?.arabicLabel,
+                evalText = state.currentEval.formatScore(),
+                bestMoveSan = analyzed?.bestMoveSan ?: state.currentEval.bestMoveSan,
+                isSacrifice = analyzed?.isSacrifice == true,
+                isOnlyMove = analyzed?.isOnlyMove == true,
+                lang = lang
+            )
+            _uiState.update { curr ->
+                // Guard against stale response if user switched ply or persona while awaiting Gemini
+                val activeBoard = curr.boardsTimeline.getOrElse(curr.currentPly) { curr.boardsTimeline.first() }
+                if (activeBoard.toFen() != fen || curr.cornerCoach.selectedPersona != persona) {
+                    return@update curr
+                }
+                when (result) {
+                    is GeminiCoachResult.Success -> curr.copy(
+                        cornerCoach = curr.cornerCoach.copy(
+                            geminiComment = result.data,
+                            isGeminiLoading = false,
+                            geminiError = null
+                        )
+                    )
+                    is GeminiCoachResult.Error -> curr.copy(
+                        cornerCoach = curr.cornerCoach.copy(
+                            isGeminiLoading = false,
+                            geminiError = result.arabicMessage
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun refreshCornerCoachComment(triggerAutoGemini: Boolean) {
+        val state = _uiState.value
+        val coach = state.cornerCoach
+        val board = state.boardsTimeline.getOrElse(state.currentPly) { state.boardsTimeline.first() }
+        val fen = board.toFen()
+        val analyzed = if (state.currentPly > 0) state.analyzedMoves.getOrNull(state.currentPly - 1) else null
+        val san = analyzed?.san ?: if (state.currentPly > 0) state.sanMoves.getOrNull(state.currentPly - 1) else null
+        val instant = CoachCommentGenerator.buildInstantComment(
+            persona = coach.selectedPersona,
+            analyzed = analyzed,
+            eval = state.currentEval,
+            fen = fen,
+            san = san,
+            ply = state.currentPly,
+            lang = currentAppLanguage
+        )
+        val cachedGemini = geminiCoachService.getCachedPersonaComment(
+            persona = coach.selectedPersona,
+            fen = fen,
+            moveSan = san,
+            lang = currentAppLanguage
+        )
+        _uiState.update { curr ->
+            curr.copy(
+                cornerCoach = curr.cornerCoach.copy(
+                    localComment = instant,
+                    geminiComment = cachedGemini,
+                    geminiError = null,
+                    isGeminiLoading = false
+                )
+            )
+        }
+        if (triggerAutoGemini && coach.autoAskGemini && coach.isExpanded && cachedGemini == null) {
+            requestCornerCoachGeminiComment()
+        }
     }
 }

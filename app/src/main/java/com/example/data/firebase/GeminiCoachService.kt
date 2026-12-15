@@ -1,6 +1,9 @@
 package com.example.data.firebase
 
 import android.util.Log
+import com.example.chess.CoachPersona
+import com.example.ui.theme.AppI18n
+import com.example.ui.theme.AppLanguage
 import com.google.firebase.Firebase
 import com.google.firebase.ai.Chat
 import com.google.firebase.ai.ai
@@ -16,6 +19,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Collections
 
 data class WeeklyPlanDay(
     val dayArabic: String,
@@ -43,6 +47,7 @@ class GeminiCoachService {
         private const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
         private const val PRIMARY_TIMEOUT_MS = 25_000L
         private const val FALLBACK_TIMEOUT_MS = 35_000L
+        private const val MAX_PERSONA_CACHE = 120
 
         private val COACH_SYSTEM_INSTRUCTION = """
             أنت مدرب شطرنج خبير في تطبيق «مدرسة الشطرنج».
@@ -55,6 +60,13 @@ class GeminiCoachService {
 
     private var chatSession: Chat? = null
     private var usingFallbackModel: Boolean = false
+    private val personaCache: MutableMap<String, String> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, String>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean {
+                return size > MAX_PERSONA_CACHE
+            }
+        }
+    )
 
     private fun createChatModel(useFallback: Boolean) = Firebase.ai(
         backend = GenerativeBackend.googleAI()
@@ -231,6 +243,107 @@ class GeminiCoachService {
                 throw e
             } catch (fallbackErr: Exception) {
                 Log.e(TAG, "Study plan generation failed", fallbackErr)
+                GeminiCoachResult.Error(mapGeminiErrorArabic(fallbackErr))
+            }
+        }
+    }
+
+    fun getCachedPersonaComment(
+        persona: CoachPersona,
+        fen: String,
+        moveSan: String?,
+        lang: AppLanguage
+    ): String? {
+        val resolved = AppI18n.resolveEffectiveLanguage(lang)
+        val key = "$fen|${moveSan.orEmpty()}|${persona.id}|${resolved.code}"
+        return personaCache[key]
+    }
+
+    suspend fun generatePersonaMoveComment(
+        persona: CoachPersona,
+        fen: String,
+        moveSan: String?,
+        classificationLabel: String?,
+        evalText: String,
+        bestMoveSan: String?,
+        isSacrifice: Boolean,
+        isOnlyMove: Boolean,
+        lang: AppLanguage
+    ): GeminiCoachResult<String> = withContext(Dispatchers.IO) {
+        val resolved = AppI18n.resolveEffectiveLanguage(lang)
+        val cacheKey = "$fen|${moveSan.orEmpty()}|${persona.id}|${resolved.code}"
+        personaCache[cacheKey]?.let { cached ->
+            return@withContext GeminiCoachResult.Success(cached)
+        }
+
+        val targetLang = when (resolved) {
+            AppLanguage.EN -> "English"
+            AppLanguage.FR -> "French"
+            AppLanguage.AR, AppLanguage.AUTO -> "Arabic"
+        }
+        val personaInstruction = when (resolved) {
+            AppLanguage.EN -> persona.toneInstructionEn
+            AppLanguage.FR -> persona.toneInstructionFr
+            AppLanguage.AR, AppLanguage.AUTO -> persona.toneInstructionAr
+        }
+
+        val prompt = """
+            You are coaching inside Chess School as persona "${persona.localizedName(resolved)}" (${persona.localizedTitle(resolved)}).
+            Voice & style: $personaInstruction
+            Reply strictly in $targetLang in 2 short, crisp, engaging sentences (max 55 words). Focus only on this chess position and move.
+            Position FEN: $fen
+            Played move SAN: ${moveSan ?: "Starting position"}
+            Classification: ${classificationLabel ?: "Live evaluation"}
+            Engine evaluation: $evalText
+            Best engine move: ${bestMoveSan ?: "N/A"}
+            Flags: sacrifice=$isSacrifice, onlyMove=$isOnlyMove
+            Mention the key chess idea, plan, or tactical motif concretely using standard algebraic notation (e.g. Nf3, Bxd4).
+        """.trimIndent()
+
+        suspend fun runPersona(useFallback: Boolean): String {
+            val model = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
+                modelName = if (useFallback) FALLBACK_MODEL else PRIMARY_MODEL,
+                generationConfig = generationConfig {
+                    thinkingConfig = thinkingConfig {
+                        thinkingLevel = if (useFallback) ThinkingLevel.MINIMAL else ThinkingLevel.LOW
+                    }
+                    temperature = 0.55f
+                    maxOutputTokens = 260
+                }
+            )
+            val sb = StringBuilder()
+            val timeoutMs = if (useFallback) FALLBACK_TIMEOUT_MS else PRIMARY_TIMEOUT_MS
+            withTimeout(timeoutMs) {
+                model.generateContentStream(prompt).collect { chunk ->
+                    chunk.text?.let { sb.append(it) }
+                }
+            }
+            return sb.toString().trim()
+        }
+
+        try {
+            val text = runPersona(false)
+            if (text.isNotBlank()) {
+                personaCache[cacheKey] = text
+                return@withContext GeminiCoachResult.Success(text)
+            }
+            GeminiCoachResult.Error("لم يتم توليد تعليق من Gemini.")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (primaryErr: Exception) {
+            Log.w(TAG, "Primary persona comment failed, trying fallback", primaryErr)
+            try {
+                val fb = runPersona(true)
+                if (fb.isNotBlank()) {
+                    personaCache[cacheKey] = fb
+                    GeminiCoachResult.Success(fb)
+                } else {
+                    GeminiCoachResult.Error("تعذر توليد شرح الشخصيّة من Gemini.")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (fallbackErr: Exception) {
+                Log.e(TAG, "Persona comment fallback failed", fallbackErr)
                 GeminiCoachResult.Error(mapGeminiErrorArabic(fallbackErr))
             }
         }

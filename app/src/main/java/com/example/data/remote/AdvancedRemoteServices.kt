@@ -14,6 +14,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
 
 data class CloudEvalPvLine(
@@ -77,9 +79,18 @@ class AdvancedRemoteServices(
         .build()
 ) {
     private val userAgent = "ChessSchoolArabic/2.0 (Android)"
+    private val cloudCache = ConcurrentHashMap<String, Pair<Long, CloudEvalResponse>>()
+    private val cloudCacheOrder = ConcurrentLinkedQueue<String>()
 
     suspend fun fetchLichessCloudEval(fen: String, multiPv: Int = 3): ApiResult<CloudEvalResponse> =
         withContext(Dispatchers.IO) {
+            val cacheKey = "$fen|$multiPv"
+            val now = System.currentTimeMillis()
+            cloudCache[cacheKey]?.let { (ts, cached) ->
+                if (now - ts < 5 * 60_000L) {
+                    return@withContext ApiResult.Success(cached)
+                }
+            }
             try {
                 val encFen = URLEncoder.encode(fen, "UTF-8")
                 val url = "https://lichess.org/api/cloud-eval?fen=$encFen&multiPv=$multiPv"
@@ -142,7 +153,17 @@ class AdvancedRemoteServices(
                     pvSan = top.movesLine.split(' ').take(5),
                     depthReached = depth
                 )
-                ApiResult.Success(CloudEvalResponse(depth, knodes, eval, pvs))
+                val responseObj = CloudEvalResponse(depth, knodes, eval, pvs)
+                if (cloudCache.putIfAbsent(cacheKey, now to responseObj) == null) {
+                    cloudCacheOrder.add(cacheKey)
+                    while (cloudCache.size > 256) {
+                        val oldest = cloudCacheOrder.poll() ?: break
+                        cloudCache.remove(oldest)
+                    }
+                } else {
+                    cloudCache[cacheKey] = now to responseObj
+                }
+                ApiResult.Success(responseObj)
             } catch (_: IOException) {
                 ApiResult.Error("تعذر الاتصال بالمحرك السحابي — التحويل للمحرك المحلي.")
             } catch (_: Exception) {

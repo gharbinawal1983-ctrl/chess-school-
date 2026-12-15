@@ -1,6 +1,7 @@
 // خادم بوت تيليجرام ونقطة إرسال التقرير الأسبوعي — مدرسة الشطرنج
 require('dotenv').config();
 const crypto = require('crypto');
+const zlib = require('zlib');
 const express = require('express');
 const TelegramBot = require('node-telegram-bot-api');
 const { analyzeFenPosition } = require('./analyzer');
@@ -11,8 +12,24 @@ const WEBHOOK_SECRET = (process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
 
 const app = express();
 app.disable('x-powered-by');
-app.use((_req, res, next) => {
+app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  const acceptEnc = String(req.headers['accept-encoding'] || '');
+  if (/\bgzip\b/i.test(acceptEnc)) {
+    const origJson = res.json.bind(res);
+    res.json = (body) => {
+      const payload = Buffer.from(JSON.stringify(body), 'utf8');
+      if (payload.length < 512) return origJson(body);
+      zlib.gzip(payload, (err, compressed) => {
+        if (err) return origJson(body);
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Vary', 'Accept-Encoding');
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.send(compressed);
+      });
+      return res;
+    };
+  }
   next();
 });
 app.use(express.json({ limit: '64kb' }));

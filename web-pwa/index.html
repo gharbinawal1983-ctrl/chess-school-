@@ -19,6 +19,41 @@
     code { background:#eef2ef; padding:3px 6px; border-radius:6px; font-size:12px; word-break:break-all; }
     footer { text-align:center; padding:16px; color:var(--muted); font-size:14px; border-top:1px solid #e1e6e2; background:#fff; }
     footer a { color:var(--primary); text-decoration:none; font-weight:600; }
+    .pwa-board { width:100%; max-width:340px; aspect-ratio:1/1; display:grid; grid-template-columns:repeat(8,1fr); border-radius:10px; overflow:hidden; border:2px solid #cfd8d3; direction:ltr; margin-inline:auto; }
+    .pwa-sq { position:relative; display:flex; align-items:center; justify-content:center; font-size:clamp(18px,4.5vw,28px); user-select:none; }
+    .pwa-sq-badge { position:absolute; top:2px; right:2px; min-width:16px; height:16px; padding:0 3px; border-radius:999px; color:#fff; font-size:9px; font-weight:800; line-height:14px; text-align:center; border:1.5px solid #fff; box-shadow:0 1px 4px rgba(0,0,0,.35); pointer-events:none; box-sizing:border-box; }
+    .pwa-sq-badge.pop { animation:pwaPop 280ms cubic-bezier(.34,1.56,.64,1); }
+    .pwa-sparkle { position:absolute; top:50%; left:50%; width:6px; height:6px; border-radius:50%; pointer-events:none; animation:pwaSparkle 680ms ease-out forwards; }
+    @keyframes pwaPop { from { transform:scale(.3); opacity:0; } to { transform:scale(1); opacity:1; } }
+    @keyframes pwaSparkle { 0% { transform:translate(-50%,-50%) scale(1); opacity:1; } 100% { transform:translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(.2); opacity:0; } }
+    .pwa-move-banner { display:none; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 12px; border-radius:10px; background:#f5f7f6; border-inline-start:4px solid var(--primary); font-size:13px; }
+    .pwa-banner-badge { color:#fff; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:800; }
+    .pwa-class-summary { display:none; flex-wrap:wrap; gap:6px; }
+    .pwa-class-pill { padding:3px 9px; border-radius:999px; background:#f7f9f8; border:1px solid #d7e0db; font-size:12px; }
+    .pwa-elo-grid { display:none; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+    .pwa-elo-side { background:#f5f7f6; border:1px solid #d7e0db; border-radius:12px; padding:10px; text-align:center; display:grid; gap:3px; }
+    .pwa-elo-label { font-size:12px; font-weight:700; color:var(--text); }
+    .pwa-elo-value { font-size:22px; font-weight:800; color:var(--primary); }
+    .pwa-elo-meta { font-size:11px; color:var(--muted); }
+    .pwa-elo-tier { font-size:11px; font-weight:700; color:#3c6e58; }
+    .eval-track { height:10px; background:#1f2421; border-radius:999px; overflow:hidden; flex:1; }
+    .eval-fill { height:100%; background:#ffffff; transition:width 150ms ease; }
+    .progress-track { height:8px; background:#e7ece9; border-radius:999px; overflow:hidden; margin-top:8px; }
+    .progress-fill { height:100%; background:var(--primary); width:0%; transition:width 120ms ease; }
+    .move-strip { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; max-height:140px; overflow-y:auto; }
+    .move-chip { padding:4px 8px; border-radius:8px; font-size:12px; background:#f2f5f3; border:1px solid #d7e0db; }
+    .move-chip.active { background:#d7efe1; font-weight:700; border-color:var(--primary); }
+    .pwa-corner-coach { position:fixed; bottom:16px; inset-inline-end:16px; z-index:40; max-width:min(360px,calc(100vw - 24px)); }
+    .pwa-coach-fab { padding:10px 14px; border-radius:999px; border:2px solid var(--primary); background:#fff; box-shadow:0 6px 18px rgba(0,0,0,.15); font-weight:700; font-size:13px; }
+    .pwa-coach-card { background:#fff; border:2px solid var(--primary); border-radius:16px; padding:12px; box-shadow:0 8px 26px rgba(0,0,0,.16); display:grid; gap:8px; }
+    .pwa-coach-head { display:flex; align-items:center; gap:8px; }
+    .pwa-coach-avatar { width:34px; height:34px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:18px; }
+    .pwa-coach-min { padding:4px 8px; border-radius:8px; font-size:12px; min-width:36px; min-height:36px; }
+    .pwa-coach-chips { display:flex; gap:5px; overflow-x:auto; padding-bottom:2px; }
+    .pwa-coach-chip { padding:5px 9px; border-radius:999px; font-size:11px; white-space:nowrap; border:1px solid #cfd8d3; background:#f7f9f8; }
+    .pwa-coach-bubble { padding:9px 10px; border-radius:10px; background:#f5f7f6; border-inline-start:3px solid var(--primary); font-size:12.5px; line-height:1.45; }
+    .pwa-coach-ask { padding:6px 10px; border-radius:10px; font-size:12px; background:#eef5f0; border:1px solid #c5dbd0; font-weight:600; }
+    body { padding-bottom: 92px; }
   </style>
 </head>
 <body>
@@ -50,6 +85,36 @@
         <span id="chess960-id" class="badge">#518</span>
       </div>
       <p><code id="chess960-fen">rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1</code></p>
+    </section>
+
+    <section class="card" id="analyzer-card">
+      <div class="row" style="justify-content:space-between">
+        <h3 id="sec-analyzer" style="margin:0">المحلل السريع المتوازي (Web Workers)</h3>
+        <span class="badge" id="pwa-perf-badge">جاهز — أوفلاين</span>
+      </div>
+      <div style="display:grid;gap:12px;margin-top:10px">
+        <div id="pwa-board" class="pwa-board" aria-label="رقعة التحليل"></div>
+        <div class="row">
+          <strong id="pwa-eval-score" style="min-width:52px">+0.00</strong>
+          <div class="eval-track"><div id="pwa-eval-fill" class="eval-fill" style="width:50%"></div></div>
+        </div>
+        <div class="row">
+          <button class="primary" id="pwa-btn-analyze">تحليل كامل</button>
+          <button id="pwa-btn-stop">إيقاف</button>
+          <button id="pwa-btn-sample">نموذج مباراة</button>
+          <button id="pwa-btn-start" aria-label="البداية">|&lt;</button>
+          <button id="pwa-btn-prev" aria-label="السابق">&lt;</button>
+          <button id="pwa-btn-next" aria-label="التالي">&gt;</button>
+          <button id="pwa-btn-end" aria-label="النهاية">&gt;|</button>
+        </div>
+        <input id="pwa-quick-fen" placeholder="ألصق FEN مخصص لتقييم فوري..." style="padding:10px;border-radius:10px;border:1px solid #cfd8d3;width:100%;box-sizing:border-box" />
+        <div class="progress-track"><div id="pwa-progress-bar" class="progress-fill"></div></div>
+        <div id="pwa-analysis-status" style="font-size:13px;color:var(--muted)">اضغط «تحليل كامل» لتقييم النقلات بالتوازي نقلة بنقلة.</div>
+        <div id="pwa-move-class-banner" class="pwa-move-banner"></div>
+        <div id="pwa-elo-card" class="pwa-elo-grid" aria-label="تقدير تصنيف Elo"></div>
+        <div id="pwa-class-summary" class="pwa-class-summary"></div>
+        <div id="pwa-move-strip" class="move-strip"></div>
+      </div>
     </section>
 
     <section class="card">
@@ -87,6 +152,8 @@
     </section>
   </main>
 
+  <aside id="pwa-corner-coach" class="pwa-corner-coach" aria-live="polite"></aside>
+
   <footer>
     <a href="#/support" onclick="navigateSupport(event)">☕ ادعم الموقع</a>
   </footer>
@@ -98,8 +165,20 @@
       fr: { dir:'ltr', title:'École d\'Échecs (PWA)', variants:'Générateur Chess960 & Variantes', offline:'Analyses Hors Ligne', install:'Installer l\'application', online:'En ligne — 100% Gratuit', off:'Hors ligne — Analyses disponibles' }
     };
 
+    let lazyAnalyzerMod = null;
+    async function ensureAnalyzerLoaded() {
+      if (!lazyAnalyzerMod) {
+        lazyAnalyzerMod = await import('./js/pwaAnalyzer.js');
+        lazyAnalyzerMod.initPwaAnalyzer();
+      }
+      return lazyAnalyzerMod;
+    }
+
     function syncRoute() {
       const isSupport = location.hash === '#/support' || location.pathname.endsWith('/support');
+      if (isSupport && lazyAnalyzerMod) {
+        lazyAnalyzerMod.stopPwaAnalysis();
+      }
       document.getElementById('main-view').style.display = isSupport ? 'none' : 'grid';
       document.getElementById('support-view').style.display = isSupport ? 'grid' : 'none';
     }
@@ -132,6 +211,7 @@
       document.getElementById('sec-offline').textContent = d.offline;
       document.getElementById('install-btn').textContent = d.install;
       updateNetStatus();
+      if (lazyAnalyzerMod?.refreshCoachLang) lazyAnalyzerMod.refreshCoachLang();
     }
 
     function updateNetStatus() {
@@ -174,10 +254,16 @@
       }
     }
 
+    function persistSavedItems(items) {
+      const trimmed = items.slice(0, 50);
+      localStorage.setItem('chess_school_saved_analyses', JSON.stringify(trimmed));
+      import('./js/storageCache.js').then((m) => m.idbSaveAnalyses(trimmed)).catch(() => {});
+    }
+
     function deleteOfflineAnalysis(index) {
       const items = readSavedItems();
       items.splice(index, 1);
-      localStorage.setItem('chess_school_saved_analyses', JSON.stringify(items));
+      persistSavedItems(items);
       loadSaved();
     }
 
@@ -225,7 +311,7 @@
       }
       const items = readSavedItems();
       items.unshift({ title, fen, savedAt: new Date().toISOString() });
-      localStorage.setItem('chess_school_saved_analyses', JSON.stringify(items.slice(0, 50)));
+      persistSavedItems(items);
       titleInput.value = '';
       fenInput.value = '';
       loadSaved();
@@ -250,6 +336,17 @@
       navigator.serviceWorker.register('./sw.js').then(() => loadSaved());
     } else {
       loadSaved();
+    }
+
+    // Hydration كسولة لقسم التحليل بعد اكتمال الرسم الأول لضمان سرعة LCP
+    const analyzerCard = document.getElementById('analyzer-card');
+    if (analyzerCard) {
+      analyzerCard.addEventListener('pointerdown', () => ensureAnalyzerLoaded(), { once: true });
+    }
+    if ('requestIdleCallback' in window) {
+      requestIdleCallback(() => ensureAnalyzerLoaded());
+    } else {
+      setTimeout(() => ensureAnalyzerLoaded(), 80);
     }
 
     const langSelect = document.getElementById('lang-select');
